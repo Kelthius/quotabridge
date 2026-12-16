@@ -319,8 +319,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 | Handing tasks to Antigravity's models and Google AI Studio | Worked in a few real runs on Windows. AI Studio was often overloaded |
 | Handing tasks to Claude Code | Automatic tests only |
 | Panel in the browser, copy and paste | Tested on Windows with a sample project |
-| Linux | Automatic tests only |
-| macOS | Not tested yet |
+| macOS and Linux | Automatic tests only |
 | Connecting Claude, ChatGPT, or Gemini to your files | Tested with a simulated client and Gemini's sign-in address, not in the real web chats |
 | Google AI Ultra extra allowance | Not tested with a real Ultra plan |
 
