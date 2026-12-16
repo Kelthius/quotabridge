@@ -181,7 +181,7 @@ All 7 file references exist. Whether the statements are right is for you to chec
 2. For `search` and `log` it starts with OpenCode Go, then the AI Ultra extra, then Google AI Studio, which have quick and cheap models. For everything else it starts with the strong plans: Codex, the AI Ultra extra, and the two Antigravity groups. [The models and the reasons](MODELS.md)
 3. Among those strong plans, an Antigravity group with **more quota left than time left** until its weekly reset goes first, because that quota would expire unused. Then Codex, then groups that are being used up too fast.
 4. Claude Code goes last, and is skipped when the request comes from Claude Code.
-5. If a worker fails without changing files, the next one is tried. If it changed files first, the tool stops so you can look.
+5. If a worker fails without changing files, the next one is tried. If it changed any file first, also one that Git ignores, the tool stops so you can look. It also stops when it cannot check this, in a project with more than 50,000 files.
 
 Only Antigravity and OpenCode Go report their remaining quota to scripts. For Codex and Claude, look at the usage page in the app.
 
@@ -190,7 +190,7 @@ Only Antigravity and OpenCode Go report their remaining quota to scripts. For Co
 - Tasks are **read-only** unless you pass `--write`, using each app's own read-only or plan mode. In a Git project, the tool compares files before and after and warns about any change Git can see.
 - OpenCode gets a locked-down agent, because it allows everything by default: it can read and list files, edit them only with `--write`, and never run commands. The project's own `opencode.json` is ignored. It cannot open `.env` files or keys, and in a project that has some, it also gets no text search, which would show their content.
 - Git settings and hooks inside a project are switched off while QuotaBridge reads it. The AI apps have their own rules for this, so do not hand over tasks in a project you do not trust.
-- A chat in Antigravity can only use folders that are open there or that you chose in the panel.
+- A chat in Antigravity can only use folders that are open there or that you chose in the panel. If Antigravity does not say which folders are open, it can use none until you choose one.
 - It never uses the "skip all permissions" options, and only one `--write` task runs per project.
 - It never reads login files. It uses `OPENCODE_API_KEY` only if you set it, and `GEMINI_API_KEY` only after you agreed in `setup`. It hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
 - Tasks and answers stay in `.delegate/` inside the project, which Git ignores. Delete that folder whenever you like.

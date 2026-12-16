@@ -9,6 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { fileURLToPath } = require('url');
 
@@ -16,7 +17,7 @@ const { fileURLToPath } = require('url');
 const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
 const core = require(path.join(APP_DIR, 'delegate.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
-const { killTree } = require(path.join(APP_DIR, 'safe-run.js'));
+const { killTree, STOP_WAIT_MS } = require(path.join(APP_DIR, 'safe-run.js'));
 const webchat = require(path.join(APP_DIR, 'webchat.js'));
 
 const { KINDS } = require(path.join(APP_DIR, 'routes.js'));
@@ -32,6 +33,7 @@ const WORKER_NAMES = Object.keys(core.WORKERS);
 const children = new Map(); // task id -> running process
 let roots = [];
 const chosen = new Set(); // folders the user picked in the panel
+const PANEL_KEY = crypto.randomBytes(16).toString('hex'); // only the panel gets it, so a chat cannot choose a folder
 let watch = null; // { id, stop }: waiting for you to copy the answer in Gemini
 
 class InputError extends Error {}
@@ -59,7 +61,7 @@ function projectFolder(input) {
 function openFolder(input) {
   const dir = projectFolder(input);
   const inside = root => { const rel = path.relative(root, dir); return !rel.startsWith('..') && !path.isAbsolute(rel); };
-  if (roots.length && ![...roots, ...chosen].some(inside)) throw new InputError(`${dir} is not open here. Open it in Antigravity, or choose it in the QuotaBridge panel`);
+  if (![...roots, ...chosen].some(inside)) throw new InputError(`${dir} is not open here. Open it in Antigravity, or choose it in the QuotaBridge panel`);
   return dir;
 }
 
@@ -110,7 +112,14 @@ async function cancelTask(id) {
   child.cancelled = true;
   if (process.platform === 'win32') killTree(child.pid);
   else child.kill('SIGTERM'); // quotabridge.js then stops its worker
-  await child.finished; // so the next look shows "cancelled"
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, STOP_WAIT_MS, true); });
+  const stuck = await Promise.race([child.finished.then(() => false), late]); // so the next look shows "cancelled"
+  clearTimeout(timer);
+  if (stuck) {
+    child.cancelled = false;
+    throw new InputError(`Stop failed: the task is still running (process ${child.pid}). End it in the Task Manager, or try again`);
+  }
 }
 
 async function waitForTask(dir, id, seconds) {
@@ -148,19 +157,19 @@ function getOverview(refresh) {
   return overview.promise;
 }
 
-function folderState(folder, choose) {
+function folderState(folder, fromPanel) {
   const recent = core.recentProjects();
-  let current = folder || roots[0] || recent[0] || '';
+  let current = folder || roots[0] || (fromPanel && recent[0]) || '';
   let problem = '';
   let tasks = [];
   if (current) {
     try {
-      current = projectFolder(current);
-      if (choose) chosen.add(current);
+      if (fromPanel) chosen.add(current = projectFolder(current));
+      else current = openFolder(current);
       tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), watching: watch?.id === t.id }));
     } catch (e) { problem = e.message; }
   }
-  return { folder: current, problem, folders: [...new Set([...roots, ...recent])], tasks };
+  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? recent : [])])], tasks };
 }
 
 // --- Tools -------------------------------------------------------------------
@@ -315,10 +324,10 @@ const TOOLS = [
   {
     name: 'panel_state',
     description: 'For the QuotaBridge panel: folders and tasks, without quota.',
-    inputSchema: { type: 'object', properties: { folder: folderInput }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, true) }; }
+    async run({ folder, key }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, key === PANEL_KEY) }; }
   },
   {
     name: 'panel_quota',
@@ -412,13 +421,14 @@ async function handle(method, params) {
     case 'resources/templates/list': return { resourceTemplates: [] };
     case 'resources/read': {
       if (params.uri !== PANEL_URI) throw rpcError(-32002, 'Resource not found');
-      const text = fs.readFileSync(path.join(__dirname, 'panel.html'), 'utf8');
+      const text = fs.readFileSync(path.join(__dirname, 'panel.html'), 'utf8').replace('{{PANEL_KEY}}', PANEL_KEY);
       return { contents: [{ uri: PANEL_URI, mimeType: PANEL_MIME, text, _meta: { ui: { prefersBorder: false } } }] };
     }
     case 'tools/call': {
       const tool = TOOLS.find(t => t.name === params.name);
       if (!tool) throw rpcError(-32602, `Unknown tool: ${params.name}`);
       try {
+        await rootsKnown;
         return await tool.run(params.arguments || {});
       } catch (e) {
         return { content: [{ type: 'text', text: e.message }], isError: true };
@@ -429,12 +439,15 @@ async function handle(method, params) {
 }
 
 let clientHasRoots = false;
+let gotRoots = () => {};
+let rootsKnown = Promise.resolve(); // the first task may come before Antigravity has named the open folders
 
 async function receive(msg) {
   if (msg.method === undefined) {
     if (msg.id === 'roots' && Array.isArray(msg.result?.roots)) {
       roots = msg.result.roots.flatMap(r => { try { return [projectFolder(fileURLToPath(r.uri))]; } catch { return []; } });
     }
+    if (msg.id === 'roots') gotRoots();
     return;
   }
   if (msg.id === undefined) {
@@ -442,7 +455,10 @@ async function receive(msg) {
     if (changed && clientHasRoots) send({ id: 'roots', method: 'roots/list' });
     return;
   }
-  if (msg.method === 'initialize') clientHasRoots = !!msg.params?.capabilities?.roots;
+  if (msg.method === 'initialize') {
+    clientHasRoots = !!msg.params?.capabilities?.roots;
+    if (clientHasRoots) rootsKnown = new Promise((resolve) => { gotRoots = resolve; setTimeout(resolve, 3000).unref(); });
+  }
   try {
     send({ id: msg.id, result: await handle(msg.method, msg.params || {}) });
   } catch (e) {

@@ -268,7 +268,7 @@ function drawDetail(t, full) {
   if (t.state === 'cancelled' && t.write) box.append(el('p', { className: 'note warn', textContent: 'It was stopped while it could edit files. Check "git diff" for half-finished changes.' }));
   part('Task', full.task.trim());
   if (t.state === 'running' && t.canCancel) {
-    const stop = el('button', { type: 'button', textContent: 'Stop task', onclick: () => run(async () => { stop.disabled = true; await call('panel_cancel', { id: t.id }); await poll(); }) });
+    const stop = el('button', { type: 'button', textContent: 'Stop task', onclick: () => run(async () => { stop.disabled = true; try { await call('panel_cancel', { id: t.id }); } finally { stop.disabled = false; } await poll(); }) });
     stop.dataset.focus = `stop-${t.id}`;
     box.append(el('p', {}, stop));
   }
@@ -362,37 +362,50 @@ async function toggle(id) {
   if (open.has(id)) { open.delete(id); return drawState(last); }
   open.set(id, null);
   drawState(last);
-  await run(async () => { await loadDetail(id); drawState(last); });
+  const mine = view;
+  await run(async () => { await loadDetail(id); if (mine === view) drawState(last); });
 }
 
-let polling = false;
-async function poll(target = folder) {
-  if (polling && target === folder) return;
-  polling = true;
+const PANEL_KEY = '{{PANEL_KEY}}'; // shows that the folder was chosen here, by a person
+let view = 0; // counts folder switches, so a late answer about the old folder is ignored
+let polling = -1;
+async function poll() {
+  if (polling === view) return;
+  const mine = polling = view;
   try {
-    const state = await call('panel_state', target ? { folder: target } : {});
-    // Reload open answers whose state changed since they were loaded.
+    const state = await call('panel_state', { key: PANEL_KEY, ...(folder ? { folder } : {}) });
+    if (mine !== view) return;
+    folder = state.folder;
+    // Reload open answers whose state changed since they were loaded, or that were never loaded.
     for (const t of state.tasks) {
       const full = open.get(t.id);
-      if (full && (full.state !== t.state || full.error !== t.error)) { folder = state.folder; await loadDetail(t.id); }
+      if (full ? full.state !== t.state || full.error !== t.error : full === null && t.state !== 'web') await loadDetail(t.id);
+      if (mine !== view) return;
     }
     if (!last && state.tasks[0]?.state === 'web' && state.tasks[0].worker === 'web') open.set(state.tasks[0].id, null);
     last = state;
     drawState(state);
-  } finally { polling = false; }
+  } finally { if (polling === mine) polling = -1; }
 }
 async function loadQuota(refresh) {
   $('refresh').disabled = true;
   try { drawQuota(await call('panel_quota', { refresh })); } finally { $('refresh').disabled = false; }
 }
-function switchFolder(target) { open.clear(); drawn = ''; return run(() => poll(target)); }
+function switchFolder(target) {
+  view++;
+  folder = target;
+  open.clear();
+  drawn = '';
+  $('tasks').replaceChildren();
+  return run(poll);
+}
 
 $('folder').onchange = e => {
   $('otherRow').hidden = e.target.value !== '';
   if (e.target.value) switchFolder(e.target.value); else $('other').focus();
 };
 $('useOther').onclick = () => run(async () => {
-  const state = await call('panel_state', { folder: $('other').value.trim() });
+  const state = await call('panel_state', { key: PANEL_KEY, folder: $('other').value.trim() });
   if (state.problem) throw new Error(state.problem);
   $('otherRow').hidden = true;
   await switchFolder(state.folder);
@@ -465,7 +478,7 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.2' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.3' }, appCapabilities: {}
     });
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });

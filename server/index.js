@@ -646,6 +646,8 @@ async function setProjectAsync(p) {
   try { st = await fs.promises.stat(abs); } catch { st = null; }
   if (!st || !st.isDirectory()) throw new Error(`Not a folder: ${p}`);
   const changed = abs !== projectRoot;
+  // A waiting question was about the old project. Approved now, it would change the new one.
+  if (changed) approvalGate.denyAll('The project was switched');
   projectRoot = abs;
   const i = recentProjects.indexOf(abs);
   if (i >= 0) recentProjects.splice(i, 1);
@@ -1538,6 +1540,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
             if (!trustedClients.has(trust.trustKey) && requiresApprovalForCall(params.name, params.arguments, toolMeta, (n) => toolRegistry.TOOLS.find(t => t.name === n) || null)) {
               const summary = formatCallSummary(params.name, params.arguments, null);
               pushServerLog('warn', 'server', `Awaiting dashboard approval for ${params.name}: ${summary}`);
+              const askedFor = projectRoot;
               const decision = await approvalGate.requestApproval({
                 tool: params.name,
                 args: params.arguments,
@@ -1547,6 +1550,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
                 signal,
                 ...trust
               });
+              if (decision.approved && projectRoot !== askedFor) Object.assign(decision, { approved: false, reason: 'The project was switched' });
               if (!decision.approved) {
                 recordCall(params.name, false, 0, {
                   args: params.arguments,
@@ -2577,6 +2581,7 @@ const server = http.createServer(async (req, res) => {
           if (requiresApprovalForCall(name, toolArgs, toolMeta, (n) => toolRegistry.TOOLS.find(t => t.name === n) || null)) {
             const summary = formatCallSummary(name, toolArgs, null);
             pushServerLog('warn', 'server', `Awaiting dashboard approval for ${name}: ${summary}`);
+            const askedFor = projectRoot;
             const decision = await approvalGate.requestApproval({
               tool: name,
               args: toolArgs,
@@ -2585,6 +2590,7 @@ const server = http.createServer(async (req, res) => {
               authCtx: req._auth,
               signal: reqAbort.signal
             });
+            if (decision.approved && projectRoot !== askedFor) Object.assign(decision, { approved: false, reason: 'The project was switched' });
             if (!decision.approved) {
               recordCall(name, false, 0, {
                 args: toolArgs,

@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { git, killTree } = require('./safe-run');
+const { git, killTree, STOP_WAIT_MS } = require('./safe-run');
 const { reviewTask, logTask, webPack, checkReferences, hasSecretFiles } = require('./tasks');
 const { KINDS, ORDER, chooseModel } = require('./routes');
 const webchat = require('./webchat');
@@ -133,19 +133,26 @@ function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp })
     let timedOut = false;
     let gaveUp = '';
     let line = '';
+    let stuckTimer;
     const stop = () => {
       if (IS_WIN) killTree(child.pid);
       else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+      stuckTimer ||= setTimeout(() => {
+        for (const s of [child.stdin, child.stdout, child.stderr]) s.destroy();
+        child.unref();
+        done(-1, '', child.pid);
+      }, STOP_WAIT_MS);
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
     const onSignal = () => { stop(); process.exit(130); };
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);
-    const done = (code, failure) => {
+    const done = (code, failure, stuck = 0) => {
       clearTimeout(timer);
+      clearTimeout(stuckTimer);
       process.removeListener('SIGINT', onSignal);
       process.removeListener('SIGTERM', onSignal);
-      resolve({ code, timedOut, gaveUp, stdout: Buffer.concat(out).toString('utf8'), stderr: failure || Buffer.concat(err).toString('utf8') });
+      resolve({ code, timedOut, gaveUp, stuck, stdout: Buffer.concat(out).toString('utf8'), stderr: failure || Buffer.concat(err).toString('utf8') });
     };
     child.stdout.on('data', (d) => {
       out.push(d);
@@ -563,8 +570,9 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
   else if (res.gaveUp) failed = res.gaveUp;
   else if (!failed && res.code !== 0) failed = `exit code ${res.code}`;
   else if (!failed && !text.trim()) failed = 'empty answer';
+  if (res.stuck) failed += `, and it could not be stopped. Process ${res.stuck} may still be working`;
   const detail = res.stderr.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400);
-  return { ok: !failed, text, model, tokens, error: failed ? `${failed}${detail ? ` (${detail})` : ''}` : '' };
+  return { ok: !failed, text, model, tokens, stuck: res.stuck, error: failed ? `${failed}${detail ? ` (${detail})` : ''}` : '' };
 }
 
 /** Content fingerprint of the working tree, so any change a worker makes is noticed. */
@@ -577,9 +585,34 @@ function treeState(dir) {
   return { files: status.stdout.trim(), print: [status.stdout, git(dir, ['diff', 'HEAD']).stdout, ...untracked].join('\n') };
 }
 
+const MAX_STAMPS = 50000;
+
+/** Size and time of every file, also without Git and for files Git ignores. null: too many, or not readable. */
+function fileStamps(dir) {
+  const stamps = [];
+  const walk = (folder) => {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name === '.git' || (folder === dir && entry.name === WORK_DIR)) continue;
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) { stamps.push(file); walk(file); } else {
+        const st = fs.lstatSync(file);
+        stamps.push(`${file}|${st.size}|${st.mtimeMs}`);
+      }
+      if (stamps.length > MAX_STAMPS) throw new Error('too many files');
+    }
+  };
+  try { walk(dir); } catch { return null; }
+  return stamps.join('\n');
+}
+
 function releaseLock(dir, pid) {
   const file = path.join(dir, WORK_DIR, 'write.lock');
   try { if (Number(fs.readFileSync(file, 'utf8')) === pid) fs.unlinkSync(file); } catch {}
+}
+
+/** A worker that could not be stopped keeps the lock until it ends by itself. */
+function keepLock(dir, pid) {
+  fs.writeFileSync(path.join(dir, WORK_DIR, 'write.lock'), String(pid));
 }
 
 /** One writer per project: two agents editing the same files overwrite each other. */
@@ -599,6 +632,7 @@ function lockForWriting(dir) {
       throw new Error(`Another --write task (process ${pid}) is still running in this project`);
     }
   }
+  throw new Error('Another --write task is starting in this project. Try again');
 }
 
 function printResult(task, text) {
@@ -636,6 +670,7 @@ async function runWorkers(task, opts) {
   task.brief = buildBrief(text, write);
   if (write) lockForWriting(dir);
   const before = treeState(dir);
+  const stamps = write ? fileStamps(dir) : null;
   if (write && !before) console.error('Warning: this folder is not a Git repository, so changes cannot be listed or undone with Git.');
   const candidates = opts.to !== 'auto' ? [opts.to] : rankWorkers({
     installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker(), ...namesNotReady(await findStates())], kind: opts.kind
@@ -670,10 +705,14 @@ async function runWorkers(task, opts) {
     console.error(`${name} failed: ${res.error}`);
     errors.push(`${name}: ${res.error}`);
     // A half-finished edit must be looked at, not continued by a second agent.
-    if (changed) errors.push('Files changed before it failed, so no other worker was tried');
+    const reason = res.stuck ? 'It may still be working'
+      : changed || (write && stamps && stamps !== fileStamps(dir)) ? 'Files changed before it failed'
+        : write && !stamps ? 'This project is too large to check for half-finished changes' : '';
+    if (res.stuck && write) keepLock(dir, res.stuck);
+    if (reason) errors.push(`${reason}, so no other worker was tried`);
     saveStatus(task, { ...summary, error: errors.join('\n') });
-    if (changed) {
-      console.error(`Files changed before it failed, so no other worker was tried:\n${after?.files || ''}`);
+    if (reason) {
+      console.error(`${reason}, so no other worker was tried${summary.files ? `:\n${summary.files}` : ''}`);
       break;
     }
   }
@@ -708,7 +747,7 @@ function preparePaste(dir, input) {
   if (pack.uploads.length) {
     const target = path.join(dir, task.rel, UPLOADS_DIR);
     fs.mkdirSync(target);
-    for (const f of pack.uploads) fs.copyFileSync(path.join(dir, f), path.join(target, f.replaceAll('/', '_')));
+    pack.uploads.forEach((f, i) => fs.copyFileSync(path.join(dir, f), path.join(target, pack.uploadNames[i]), fs.constants.COPYFILE_EXCL));
   }
   return { ...task, file, content, files: pack.files, uploads: pack.uploads, tokens: answerTokens(content) };
 }

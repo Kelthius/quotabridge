@@ -510,7 +510,7 @@ test('the plugin refuses unsafe folders, wrong input, and nested delegation', as
   fs.mkdirSync(other);
   assert.match((await call('delegate_task', { folder: other, task: 'x' })).content[0].text, /is not open here/);
   await call('panel_state', { folder: other });
-  assert.match((await call('delegate_task', { folder: other, task: 'x' })).content[0].text, /ok/, 'the user chose it in the panel');
+  assert.match((await call('delegate_task', { folder: other, task: 'x' })).content[0].text, /is not open here/, 'only a person can choose it, in the panel');
   fs.writeFileSync(path.join(ctx.root, 'outside.log'), 'x');
   assert.match((await call('delegate_log', { log: '../outside.log' })).content[0].text, /inside the project/);
   assert.match((await call('delegate_review')).content[0].text, /no uncommitted changes/);
@@ -560,4 +560,97 @@ test('panel --ask takes a dragged folder, and then offers it again', async (t) =
   const first = await open(`nowhere\n${dragged}\n`);
   assert.match(first, /Not a folder: nowhere/);
   assert.ok((await open('\n')).includes(`only Enter: ${project}`));
+});
+
+// --- Found by an independent review of 1.0.0-beta.2 ---------------------------
+
+/** Talks to the plugin like Antigravity does. `folders` are the open projects, null: the host does not say. */
+async function connectAs({ root, env, closers }, folders, extraEnv = {}) {
+  const { pathToFileURL } = require('url');
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'antigravity', 'server.js')], { cwd: root, env: { ...env, ...extraEnv }, stdio: ['pipe', 'pipe', 'inherit'] });
+  closers.push(() => new Promise((done) => { child.once('exit', done); child.kill(); }));
+  const waiting = new Map();
+  let id = 0;
+  let buffer = '';
+  const send = m => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+  child.stdout.on('data', (d) => {
+    buffer += d;
+    for (let i; (i = buffer.indexOf('\n')) >= 0;) {
+      const m = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      // Antigravity can be slow to answer this, so the first task must wait for it.
+      if (m.method === 'roots/list') setTimeout(() => send({ id: m.id, result: { roots: folders.map(f => ({ uri: pathToFileURL(f).href })) } }), 300);
+      else waiting.get(m.id)?.(m.result);
+    }
+  });
+  const request = (method, params) => new Promise((resolve) => { waiting.set(++id, resolve); send({ id, method, params }); });
+  await request('initialize', { protocolVersion: '2025-11-25', capabilities: folders ? { roots: {} } : {} });
+  send({ method: 'notifications/initialized' });
+  return { request, call: (name, args) => request('tools/call', { name, arguments: args }) };
+}
+
+test('a failed edit is never continued by a second worker, also without Git or in ignored files', (t) => {
+  const second = `fs.writeFileSync('second.txt', 'x'); emit({ type: 'text', part: { text: 'ok', messageID: '1' } });`;
+  for (const [file, prepare] of [
+    ['half.txt', dir => fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true, maxRetries: 5 })],
+    ['ignored.txt', dir => fs.writeFileSync(path.join(dir, '.gitignore'), 'ignored.txt\n')]
+  ]) {
+    const { dir, run } = setup(t, `fs.writeFileSync('${file}', 'half'); process.exit(1);`, second);
+    prepare(dir);
+    const res = run(['run', '--write', 'change it']);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /Files changed before it failed, so no other worker was tried/);
+    assert.ok(!fs.existsSync(path.join(dir, 'second.txt')), file);
+  }
+  const { dir, run } = setup(t, 'process.exit(1);', second);
+  assert.equal(run(['run', '--write', 'change it']).status, 0, 'nothing changed, so the next one may try');
+  assert.ok(fs.existsSync(path.join(dir, 'second.txt')));
+});
+
+test('a chat can only use open folders, and cannot choose another one itself', async (t) => {
+  const project = setup(t, `answer('hi');`);
+  const other = path.join(project.root, 'other project');
+  fs.mkdirSync(other);
+  const open = await connectAs(project, [project.dir]);
+  const task = (folder) => ({ folder, task: 'x', worker: 'codex', wait_seconds: 20 });
+  assert.ok(!(await open.call('delegate_task', task(project.dir))).isError, 'waits until the open folders are known');
+  assert.match((await open.call('delegate_task', task(other))).content[0].text, /is not open here/);
+  assert.match((await open.call('panel_state', { folder: other })).structuredContent.problem, /is not open here/);
+  await open.call('panel_state', { folder: other, key: 'guess' });
+  assert.ok((await open.call('delegate_task', task(other))).isError);
+  const page = (await open.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text;
+  const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec(page)[1];
+  assert.equal((await open.call('panel_state', { folder: other, key })).structuredContent.problem, '');
+  assert.ok(!(await open.call('delegate_task', task(other))).isError, 'a person chose it in the panel');
+
+  const silent = await connectAs(project, null);
+  assert.match((await silent.call('delegate_task', task(project.dir))).content[0].text, /choose it in the QuotaBridge panel/);
+});
+
+test('files with the same name after preparing are all attached', async (t) => {
+  const project = setup(t);
+  fs.mkdirSync(path.join(project.dir, 'a'));
+  fs.writeFileSync(path.join(project.dir, 'a', 'b.png'), 'FIRST');
+  fs.writeFileSync(path.join(project.dir, 'A_b.png'), 'SECOND');
+  const plugin = await connectAs(project, [project.dir]);
+  const { structuredContent: { task } } = await plugin.call('panel_web', { task: 'compare', files: ['a/b.png', 'A_b.png'] });
+  const pack = (await plugin.call('panel_web_text', { id: task.id })).structuredContent;
+  assert.deepEqual([...pack.uploads].sort(), ['A_b-2.png', 'a_b.png']);
+  assert.match(pack.text, /- a\/b\.png \(attached as a_b\.png\)\n- A_b\.png \(attached as A_b-2\.png\)/);
+});
+
+test('Stop says so when Windows does not end the task', { skip: process.platform !== 'win32' }, async (t) => {
+  const project = setup(t, `setTimeout(() => {}, 14000);`);
+  const stub = path.join(project.root, 'no-taskkill.js');
+  fs.writeFileSync(stub, `const cp = require('child_process'); const real = cp.spawnSync;
+cp.spawnSync = (file, ...rest) => /taskkill/i.test(file) ? { status: 1 } : real(file, ...rest);`);
+  const plugin = await connectAs(project, [project.dir], { NODE_OPTIONS: `--require "${stub.replace(/\\/g, '/')}"` });
+  const { structuredContent: { task } } = await plugin.call('delegate_edit', { task: 'x', worker: 'codex', wait_seconds: 0 });
+  const started = Date.now();
+  const res = await plugin.call('panel_cancel', { id: task.id });
+  assert.ok(res.isError);
+  assert.match(res.content[0].text, /Stop failed: the task is still running/);
+  assert.ok(Date.now() - started < 12000);
+  assert.equal((await plugin.call('delegate_result', { id: task.id, wait_seconds: 0 })).structuredContent.task.state, 'running', 'not shown as stopped');
+  await new Promise(r => setTimeout(r, 7000)); // let the worker end by itself
 });

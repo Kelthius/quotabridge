@@ -336,3 +336,19 @@ test('serve asks before changes and closes an idle address, unless told otherwis
   assert.deepEqual(await start(), [true, 60]);
   assert.deepEqual(await start('--no-confirm-writes', '--tunnel-idle-minutes', '0'), [false, 0]);
 });
+
+test('approval: a switch of the project refuses what was waiting', async (t) => {
+  const s = await startServer(t, ['--confirm-writes']);
+  const other = tmpDir(t);
+  const inFlight = s.call('write_file', { path: 'note.txt', content: 'for the first project' });
+  let item = null;
+  for (let i = 0; i < 60 && !item; i++) {
+    item = (await (await s.api('/api/dashboard')).json()).pendingToolApprovals[0] || null;
+    if (!item) await new Promise(r => setTimeout(r, 50));
+  }
+  assert.ok(item);
+  assert.equal((await s.api('/api/set-project', { path: other })).status, 200);
+  assert.equal((await s.api('/api/approvals/decide', { id: item.id, decision: 'approve' })).status, 404);
+  assert.equal((await inFlight).status, 403);
+  assert.ok(!fs.existsSync(path.join(other, 'note.txt')) && !fs.existsSync(path.join(s.proj, 'note.txt')));
+});

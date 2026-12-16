@@ -112,3 +112,10 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
 18. **`1.0.0-beta.2`, a Download for Windows:**
    - `setup.bat` and `panel.bat` start the setup and the panel with a double-click. They replace `quotabridge.bat`, which opened a public address at once.
    - The macOS workflow was removed. It passed once, on 16 December 2026.
+19. **`1.0.0-beta.3`, Fixes from a Second Independent Review:**
+   - Switching the project in the dashboard refuses every change that was waiting for approval. Before, an approval could write into the new project.
+   - After a failed edit, no second AI continues if any file changed, also without Git and in files Git ignores.
+   - A chat can only use open folders or those a person chose in the panel, also when the app does not name the open folders.
+   - The panel stays on the project you choose, and a Gemini answer no longer stays on "Loading…".
+   - Attachments from different folders no longer replace each other.
+   - If the system does not end a task, "Stop" says so after 8 seconds.

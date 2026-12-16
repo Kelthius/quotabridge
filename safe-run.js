@@ -47,4 +47,7 @@ function git(dir, args) {
 /** Windows only: ends a program and everything it started. */
 const killTree = pid => spawnSync(systemFile('System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
 
-module.exports = { git, killTree, systemFile };
+/** The system can refuse to end a program. After this time we say so instead of waiting on. */
+const STOP_WAIT_MS = 8000;
+
+module.exports = { git, killTree, systemFile, STOP_WAIT_MS };
