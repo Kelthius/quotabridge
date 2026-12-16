@@ -71,10 +71,11 @@ async function openPage(root, closers, closing) {
   return { cdp, contexts, problems };
 }
 
-async function openPanel(t) {
+async function openPanel(t, prepare) {
   const { root, closers, closing } = workshop(t);
   const dirs = {};
   for (const name of ['bin', 'home', 'A', 'B', 'x/Shop', 'y/Shop']) fs.mkdirSync(dirs[name] = path.join(root, name), { recursive: true });
+  prepare?.(dirs);
   // The fake worker writes down where it ran.
   const js = path.join(dirs.bin, 'codex-fake.js');
   fs.writeFileSync(js, `const fs = require('fs'); const a = process.argv; fs.readFileSync(0); fs.appendFileSync('ran.txt', 'x');
@@ -770,14 +771,17 @@ test('progress, earlier tries, and copying an answer', { skip }, async (t) => {
 });
 
 test('filters and search look through all tasks and never hide that something is running', { skip }, async (t) => {
-  const p = await openPanel(t);
+  // Prepare the final records before the first panel_state request can cache a partial fixture.
+  let running;
+  const p = await openPanel(t, ({ A }) => {
+    for (let n = 0; n < 130; n++) finished(A, 100 + n, { state: ['done', 'failed', 'cancelled', 'stopped', 'done'][n % 5], worker: n % 2 ? 'codex' : 'opencode', model: n === 3 ? '' : 'gpt-x' });
+    finished(A, 1, { state: 'web', worker: 'web' });
+    running = finished(A, 2, { state: 'running', pid: process.pid, step: 'working' });
+    fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0070', 'task.md'), 'Why does a.*b (50%) "fail" <b>?');
+    fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0071', 'status.json'), '{');
+  });
   if (!p) return t.skip('the browser did not start');
   const { A, B, inPanel, until, click } = p;
-  for (let n = 0; n < 130; n++) finished(A, 100 + n, { state: ['done', 'failed', 'cancelled', 'stopped', 'done'][n % 5], worker: n % 2 ? 'codex' : 'opencode', model: n === 3 ? '' : 'gpt-x' });
-  finished(A, 1, { state: 'web', worker: 'web' });
-  const running = finished(A, 2, { state: 'running', pid: process.pid, step: 'working' });
-  fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0070', 'task.md'), 'Why does a.*b (50%) "fail" <b>?');
-  fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0071', 'status.json'), '{');
   await p.slow('');
   const ids = () => inPanel(`return [...document.querySelectorAll('#tasks .task')].map(b => b.dataset.focus)`);
   const filter = async (group) => { await inPanel(`return document.querySelector('[data-group="${group}"]').onclick()`); };
