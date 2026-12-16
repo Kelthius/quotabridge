@@ -39,7 +39,7 @@ const HELP = `Usage:
   node quotabridge.js web "task"             Prepare a task for a web chat connected through QuotaBridge
   node quotabridge.js collect <id>           Print the answer of an earlier task
   node quotabridge.js install <claude|antigravity|codex>
-                                             Add the "delegate" skill to that app
+                                             Add the "delegate" skill (Antigravity: a plugin with a panel)
 
 Options for run:
   --to <${Object.keys(WORKERS).join('|')}|auto>   Who does it (default: auto)
@@ -52,8 +52,21 @@ Options for run:
 
 // --- Starting programs -----------------------------------------------------
 
+/** Apps started from the desktop often get a shorter PATH than a terminal does. */
+function searchDirs() {
+  const home = os.homedir();
+  const local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  return [
+    ...(process.env.PATH || process.env.Path || '').split(path.delimiter),
+    path.join(home, '.local', 'bin'),
+    ...(IS_WIN
+      ? [path.join(local, 'agy', 'bin'), path.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'), path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm')]
+      : ['/opt/homebrew/bin', '/usr/local/bin'])
+  ];
+}
+
 function findBin(name) {
-  for (const dir of (process.env.PATH || process.env.Path || '').split(path.delimiter)) {
+  for (const dir of searchDirs()) {
     if (!dir) continue;
     for (const ext of IS_WIN ? ['.exe', '.cmd'] : ['']) {
       const file = path.join(dir, name + ext);
@@ -70,7 +83,7 @@ function findBin(name) {
 function childEnv() {
   const env = { ...process.env, QUOTABRIDGE_DELEGATED: '1' };
   for (const key of Object.keys(env)) {
-    if (API_KEY_VARS.includes(key) || /^CLAUDE_?CODE/.test(key)) delete env[key];
+    if (API_KEY_VARS.includes(key) || /^CLAUDE_?CODE|^ELECTRON_RUN_AS_NODE$/.test(key)) delete env[key];
   }
   return env;
 }
@@ -166,21 +179,33 @@ function rankWorkers({ installed, buckets, exclude = [], now }) {
   return scored.sort((a, b) => b.score - a.score).map(s => s.name);
 }
 
-async function showQuota() {
+/** What the quota command and the Antigravity panel show. */
+async function getOverview(exclude = hostWorker()) {
   const buckets = await readAgyQuota();
-  for (const [name, w] of Object.entries(WORKERS)) {
-    console.log(`${name.padEnd(11)} ${w.label}`);
-    if (!findBin(w.bin)) { console.log(`            not installed ("${w.bin}" not found)`); continue; }
-    if (!w.group) { console.log('            installed; this app has no command that reports what is left'); continue; }
-    const state = poolState(buckets, w.group);
-    if (!state) { console.log('            installed; quota could not be read. Run "agy" once and sign in'); continue; }
-    for (const b of state.buckets) {
-      const reset = b.reset_time ? `, resets ${new Date(b.reset_time).toLocaleString()}` : '';
-      console.log(`            ${Math.round(b.remaining_fraction * 100)}% of the ${b.window} limit left${reset}`);
+  const workers = Object.entries(WORKERS).map(([name, w]) => {
+    const installed = !!findBin(w.bin);
+    const state = installed && w.group ? poolState(buckets, w.group) : null;
+    return {
+      name, label: w.label, bin: w.bin, installed, reportsQuota: !!w.group,
+      limits: state ? state.buckets.map(x => ({ window: x.window, left: x.remaining_fraction, resets: x.reset_time || null })) : []
+    };
+  });
+  return { workers, order: rankWorkers({ installed: installedBins(), buckets, exclude }) };
+}
+
+function describeOverview({ workers, order }) {
+  const lines = [];
+  for (const w of workers) {
+    lines.push(`${w.name.padEnd(11)} ${w.label}`);
+    if (!w.installed) lines.push(`            not installed ("${w.bin}" not found)`);
+    else if (!w.reportsQuota) lines.push('            installed; this app has no command that reports what is left');
+    else if (!w.limits.length) lines.push('            installed; quota could not be read. Run "agy" once and sign in');
+    for (const l of w.limits) {
+      lines.push(`            ${Math.round(l.left * 100)}% of the ${l.window} limit left${l.resets ? `, resets ${new Date(l.resets).toLocaleString()}` : ''}`);
     }
   }
-  const order = rankWorkers({ installed: installedBins(), buckets, exclude: hostWorker() });
-  console.log(`\nauto would try: ${order.join(', then ') || 'nothing (no worker available)'}`);
+  lines.push('', `auto would try: ${order.join(', then ') || 'nothing (no worker available)'}`);
+  return lines.join('\n');
 }
 
 const installedBins = () => [...new Set(Object.values(WORKERS).map(w => w.bin))].filter(findBin);
@@ -189,16 +214,81 @@ const hostWorker = () => (process.env.CLAUDECODE ? ['claude'] : []);
 
 // --- Tasks -----------------------------------------------------------------
 
-function createTask(dir, text) {
+const ID_RE = /^\d{14}-[0-9a-f]{4}$/;
+
+function createTask(dir, text, status) {
   const base = path.join(dir, WORK_DIR);
   fs.mkdirSync(base, { recursive: true });
   const ignore = path.join(base, '.gitignore');
   if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
   const id = new Date().toISOString().slice(0, 19).replace(/\D/g, '') + '-' + crypto.randomBytes(2).toString('hex');
   fs.mkdirSync(path.join(base, id));
+  const task = taskAt(dir, id);
+  fs.writeFileSync(path.join(dir, task.rel, 'task.md'), text);
+  saveStatus(task, { started: new Date().toISOString(), pid: process.pid, ...status });
+  rememberProject(dir);
+  return task;
+}
+
+function taskAt(dir, id) {
+  if (!ID_RE.test(id || '')) throw new UsageError('A task id looks like 20260131120000-1a2b');
   const rel = `${WORK_DIR}/${id}`;
-  fs.writeFileSync(path.join(dir, rel, 'task.md'), text);
   return { id, rel, dir, resultFile: path.join(dir, rel, 'result.md') };
+}
+
+function readJsonFile(file) {
+  try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+/** Every task keeps its progress in status.json, so other programs can follow it. */
+function saveStatus(task, patch) {
+  const file = path.join(task.dir, task.rel, 'status.json');
+  fs.writeFileSync(file, JSON.stringify({ ...readJsonFile(file), ...patch }, null, 2) + '\n');
+}
+
+function isRunning(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+function readTask(dir, id, full = false) {
+  const task = taskAt(dir, id);
+  const read = name => { try { return fs.readFileSync(path.join(dir, task.rel, name), 'utf8'); } catch { return ''; } };
+  const status = readJsonFile(path.join(dir, task.rel, 'status.json')) || {};
+  const result = read('result.md');
+  let state = String(status.state || '');
+  if (state === 'running' && !isRunning(status.pid)) state = 'stopped';
+  if (!state || state === 'web') state = result ? 'done' : state || 'stopped';
+  const text = read('task.md');
+  return {
+    id, state, write: typeof status.write === 'boolean' ? status.write : null, // null: not recorded
+    worker: String(status.worker || ''), model: String(status.model || ''), error: String(status.error || ''), files: String(status.files || ''),
+    started: String(status.started || id.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3T$4:$5:$6Z')), seconds: Number(status.seconds) || 0,
+    task: full ? text : text.trim().split('\n')[0].slice(0, 200),
+    ...(full ? { result } : {})
+  };
+}
+
+function listTasks(dir, limit = 30) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(dir, WORK_DIR)); } catch {}
+  return names.filter(n => ID_RE.test(n)).sort().reverse().slice(0, limit).map(id => readTask(dir, id));
+}
+
+// --- Recently used projects (offered in the Antigravity panel) ---------------
+
+const projectsFile = () => path.join(process.env.QUOTABRIDGE_HOME || path.join(os.homedir(), '.quotabridge'), 'projects.json');
+
+function recentProjects() {
+  const list = readJsonFile(projectsFile());
+  return (Array.isArray(list) ? list : []).filter(d => typeof d === 'string' && fs.existsSync(d));
+}
+
+function rememberProject(dir) {
+  try {
+    fs.mkdirSync(path.dirname(projectsFile()), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(projectsFile(), JSON.stringify([dir, ...recentProjects().filter(d => d !== dir)].slice(0, 10), null, 2) + '\n', { mode: 0o600 });
+  } catch {} // only a convenience; never a reason to fail a task
 }
 
 function buildBrief(task, write) {
@@ -278,13 +368,18 @@ function treeState(dir) {
   return { files: status.stdout.trim(), print: [status.stdout, git(['diff', 'HEAD']).stdout, ...untracked].join('\n') };
 }
 
+function releaseLock(dir, pid) {
+  const file = path.join(dir, WORK_DIR, 'write.lock');
+  try { if (Number(fs.readFileSync(file, 'utf8')) === pid) fs.unlinkSync(file); } catch {}
+}
+
 /** One writer per project: two agents editing the same files overwrite each other. */
 function lockForWriting(dir) {
   const file = path.join(dir, WORK_DIR, 'write.lock');
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
-      process.once('exit', () => { try { fs.unlinkSync(file); } catch {} });
+      process.once('exit', () => releaseLock(dir, process.pid));
       return;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
@@ -305,7 +400,18 @@ function printResult(task, text) {
 
 async function runTask(opts) {
   const { text, dir, write } = opts;
-  const task = createTask(dir, text);
+  const task = opts.id ? taskAt(dir, opts.id) : createTask(dir, text);
+  saveStatus(task, { state: 'running', pid: process.pid, write });
+  try {
+    return await runWorkers(task, opts);
+  } catch (e) {
+    saveStatus(task, { state: 'failed', error: e.message });
+    throw e;
+  }
+}
+
+async function runWorkers(task, opts) {
+  const { text, dir, write } = opts;
   task.brief = buildBrief(text, write);
   if (write) lockForWriting(dir);
   const before = treeState(dir);
@@ -315,34 +421,44 @@ async function runTask(opts) {
   });
   if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
+  const errors = [];
   for (const name of candidates) {
     const started = Date.now();
     console.error(`Task ${task.id}: asking ${name} (${write ? 'may edit files' : 'read-only'})…`);
+    saveStatus(task, { worker: name });
     const res = await runWorker(name, task, opts);
     const after = treeState(dir);
     const changed = !!before && before.print !== after?.print;
+    const seconds = Math.round((Date.now() - started) / 1000);
+    const summary = { model: res.model || '', seconds, files: changed ? after?.files || '' : '' };
     if (res.ok) {
+      const warning = changed && !write ? 'Files changed during a read-only task' : '';
       fs.writeFileSync(task.resultFile, res.text);
+      saveStatus(task, { state: 'done', ...summary, error: warning });
       printResult(task, res.text);
-      console.log(`\n--- ${name}${res.model ? ` (${res.model})` : ''}, ${Math.round((Date.now() - started) / 1000)} s, task ${task.id}`);
-      if (changed) console.log(`${write ? 'Files now changed in Git (review with "git diff")' : 'WARNING: files changed during a read-only task'}:\n${after.files}`);
+      console.log(`\n--- ${name}${res.model ? ` (${res.model})` : ''}, ${seconds} s, task ${task.id}`);
+      if (changed) console.log(`${write ? 'Files now changed in Git (review with "git diff")' : `WARNING: ${warning.toLowerCase()}`}:\n${after?.files || ''}`);
       else if (write && before) console.log('No files were changed.');
       return 0;
     }
     console.error(`${name} failed: ${res.error}`);
+    errors.push(`${name}: ${res.error}`);
     // A half-finished edit must be looked at, not continued by a second agent.
+    if (changed) errors.push('Files changed before it failed, so no other worker was tried');
+    saveStatus(task, { ...summary, error: errors.join('\n') });
     if (changed) {
-      console.error(`Files changed before it failed, so no other worker was tried:\n${after.files}`);
-      return 1;
+      console.error(`Files changed before it failed, so no other worker was tried:\n${after?.files || ''}`);
+      break;
     }
   }
+  saveStatus(task, { state: 'failed' });
   return 1;
 }
 
 // --- Other commands --------------------------------------------------------
 
 function prepareWeb(dir, text) {
-  const task = createTask(dir, text);
+  const task = createTask(dir, text, { state: 'web', pid: 0 });
   console.log(`Task ${task.id} is ready. Paste this into the web chat that is connected to QuotaBridge:
 
 Use the QuotaBridge connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Write your full answer to ${task.rel}/result.md with write_file, then reply "done".
@@ -351,8 +467,7 @@ When it says done: node quotabridge.js collect ${task.id}`);
 }
 
 function collect(dir, id) {
-  if (!/^\d{14}-[0-9a-f]{4}$/.test(id || '')) throw new UsageError('collect needs a task id such as 20260131120000-1a2b');
-  const rel = `${WORK_DIR}/${id}`;
+  const { rel } = taskAt(dir, id);
   let text;
   try { text = fs.readFileSync(path.join(dir, rel, 'result.md'), 'utf8'); }
   catch { throw new Error(`No answer yet for task ${id} in ${dir}`); }
@@ -360,24 +475,39 @@ function collect(dir, id) {
 }
 
 const SKILL_MARKER = '<!-- installed by quotabridge -->';
+const SKILL_DIRS = { claude: ['.claude', 'skills'], codex: ['.agents', 'skills'], antigravity: ['.gemini', 'config', 'skills'] };
+
 function install(app) {
-  const targets = {
-    claude: { dir: ['.claude', 'skills'], not: 'claude' },
-    antigravity: { dir: ['.gemini', 'config', 'skills'], not: 'gemini' },
-    codex: { dir: ['.agents', 'skills'], not: 'codex' }
-  };
-  const target = Object.hasOwn(targets, app || '') ? targets[app] : null;
-  if (!target) throw new UsageError('install needs one of: claude, antigravity, codex');
-  const file = path.join(os.homedir(), ...target.dir, 'delegate', 'SKILL.md');
-  if (fs.existsSync(file) && !fs.readFileSync(file, 'utf8').includes(SKILL_MARKER)) {
-    throw new Error(`${file} already exists and is not ours. Nothing was changed`);
+  if (!Object.hasOwn(SKILL_DIRS, app || '')) throw new UsageError('install needs one of: claude, antigravity, codex');
+  const file = path.join(os.homedir(), ...SKILL_DIRS[app], 'delegate', 'SKILL.md');
+  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const ours = existing.includes(SKILL_MARKER);
+  if (app === 'antigravity') {
+    const dir = installAntigravityPlugin();
+    if (ours) fs.rmSync(path.dirname(file), { recursive: true }); // replaced by the skill inside the plugin
+    console.log(`Installed ${dir}\nRestart Antigravity. In the desktop app, open Plugins > QuotaBridge, or type "/delegate …" in a chat.`);
+    return;
   }
+  if (existing && !ours) throw new Error(`${file} already exists and is not ours. Nothing was changed`);
   const skill = fs.readFileSync(path.join(__dirname, 'skills', 'delegate', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n')
     .replaceAll('{{DELEGATE}}', `node "${path.join(__dirname, 'quotabridge.js').replace(/\\/g, '/')}"`)
-    .replaceAll('{{NOT}}', target.not);
+    .replaceAll('{{NOT}}', app);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${skill.trimEnd()}\n\n${SKILL_MARKER}\n`);
   console.log(`Installed ${file}\nStart a new session, then say: "delegate this: …"`);
+}
+
+/** Copies a self-contained plugin, so it keeps working when this repository moves. */
+function installAntigravityPlugin() {
+  const dir = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'quotabridge');
+  const source = path.join(__dirname, 'antigravity');
+  const manifest = readJsonFile(path.join(source, 'plugin.json'));
+  if (fs.existsSync(dir) && readJsonFile(path.join(dir, 'plugin.json'))?.repository !== manifest.repository) {
+    throw new Error(`${dir} already exists and is not ours. Nothing was changed`);
+  }
+  fs.cpSync(source, dir, { recursive: true });
+  for (const name of ['delegate.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+  return dir;
 }
 
 function parseArgs(argv) {
@@ -396,6 +526,7 @@ function parseArgs(argv) {
     else if (arg === '--file') opts.file = value();
     else if (arg === '--dir') opts.dir = path.resolve(value());
     else if (arg === '--model') opts.model = value();
+    else if (arg === '--id') opts.id = value(); // internal: run a task that createTask() already wrote
     else if (arg === '--timeout') opts.timeoutMs = Number(value()) * 60000;
     else if (arg.startsWith('--')) throw new UsageError(`Unknown option ${arg}`);
     else words.push(arg);
@@ -413,13 +544,13 @@ async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') { console.log(HELP); return 0; }
   const { opts, words } = parseArgs(rest);
-  if (command === 'quota') { await showQuota(); return 0; }
+  if (command === 'quota') { console.log(describeOverview(await getOverview())); return 0; }
   if (command === 'collect') { collect(opts.dir, words[0]); return 0; }
   if (command === 'install') { install(words[0]); return 0; }
   if (command !== 'run' && command !== 'web') throw new UsageError(`Unknown command "${command}"`);
   // A worker that has the same skill must not pass the task on again.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new Error('This is already a delegated task. Do it directly');
-  opts.text = opts.file ? fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8') : words.join(' ');
+  opts.text = opts.id ? readTask(opts.dir, opts.id, true).task : opts.file ? fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8') : words.join(' ');
   if (!opts.text.trim()) throw new UsageError('The task is empty');
   if (command === 'web') { prepareWeb(opts.dir, opts.text); return 0; }
   return runTask(opts);
@@ -432,4 +563,7 @@ function start(argv) {
   });
 }
 
-module.exports = { start, poolState, rankWorkers, parseArgs };
+module.exports = {
+  WORKERS, start, poolState, rankWorkers, parseArgs, getOverview, describeOverview,
+  createTask, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
+};

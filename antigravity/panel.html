@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuotaBridge</title>
+<style>
+  /* The host's theme variables win; the fallbacks keep the panel readable without them. */
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #1b1c1f));
+    --surface: var(--color-background-secondary, light-dark(#f5f6f7, #25272b));
+    --text: var(--color-text-primary, light-dark(#1d1f23, #e9eaec));
+    --muted: var(--color-text-secondary, light-dark(#5b616b, #a6abb4));
+    --line: var(--color-border-primary, light-dark(#d9dce1, #3a3d43));
+    --ok: var(--color-text-success, light-dark(#1a7f4b, #6cc794));
+    --warn: var(--color-text-warning, light-dark(#8f5a00, #e6ad55));
+    --bad: var(--color-text-danger, light-dark(#b3261e, #f28b82));
+    --accent: light-dark(#1f5fbf, #8ab4f8);
+    --on-accent: light-dark(#ffffff, #10213d);
+    --sans: var(--font-sans, system-ui, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, Consolas, monospace);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  section { margin-top: 24px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; padding: 5px 12px; }
+  button:hover:not(:disabled) { background: var(--surface); }
+  button:disabled { opacity: .55; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select, input[type=text], textarea { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  textarea { min-height: 92px; resize: vertical; display: block; }
+  label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .bad { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); }
+
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+  .plan { background: var(--surface); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .plan b { display: block; }
+  .limit { margin-top: 8px; font-size: 12px; }
+  .limit div { display: flex; justify-content: space-between; gap: 8px; }
+  .limit .reset { color: var(--muted); }
+  meter { width: 100%; height: 8px; display: block; margin: 3px 0; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 10px; }
+  .row > .grow { flex: 1 1 200px; }
+  fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 14px; flex-wrap: wrap; }
+  fieldset label { display: flex; gap: 6px; align-items: center; min-height: 34px; }
+
+  ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  li { border-bottom: 1px solid var(--line); }
+  .task { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 10px 4px; }
+  .task .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task .meta { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  .detail { padding: 0 4px 14px; }
+  .detail h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+  pre { margin: 0; padding: 10px 12px; background: var(--surface); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p id="problem" class="bad" role="alert" hidden></p>
+
+  <div>
+    <label class="field" for="folder">Project folder</label>
+    <select id="folder"></select>
+    <div id="otherRow" class="row" hidden>
+      <div class="grow"><label class="field" for="other">Full path of the folder</label><input type="text" id="other" spellcheck="false"></div>
+      <button type="button" id="useOther">Use this folder</button>
+    </div>
+  </div>
+
+  <section>
+    <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
+    <div id="plans" class="plans"><p class="note">Reading quota…</p></div>
+    <p id="order" class="note"></p>
+  </section>
+
+  <section>
+    <form id="form">
+      <div class="head"><h2><label for="task">New task</label></h2></div>
+      <textarea id="task" placeholder="Review src/login.js for bugs. List path:line and the problem."></textarea>
+      <p class="note">The worker does not see your chat. Name the files and the answer you want.</p>
+      <div class="row">
+        <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"></select></div>
+        <fieldset>
+          <label><input type="radio" name="mode" value="read" checked> Read only</label>
+          <label><input type="radio" name="mode" value="edit"> Can edit files</label>
+        </fieldset>
+        <button type="submit" class="primary" id="startButton">Start task</button>
+      </div>
+      <p id="formNote" class="note" role="status"></p>
+    </form>
+  </section>
+
+  <section>
+    <div class="head"><h2>Tasks in this project</h2></div>
+    <ul id="tasks"></ul>
+    <p id="empty" class="note" hidden>No tasks yet. Start one above, or type /delegate in a chat.</p>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', claude: 'Claude Code' };
+const STATES = {
+  running: ['Working…', ''], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
+  cancelled: ['Stopped', 'warn'], web: ['Waiting for web chat', 'warn']
+};
+
+// --- Messages to and from the host (MCP Apps) --------------------------------
+
+let nextId = 1;
+const waiting = new Map();
+const post = msg => window.parent.postMessage({ jsonrpc: '2.0', ...msg }, '*');
+function request(method, params) {
+  return new Promise((resolve, reject) => { waiting.set(nextId, { resolve, reject }); post({ id: nextId++, method, params }); });
+}
+window.addEventListener('message', ({ source, data }) => {
+  if (source !== window.parent || !data || data.jsonrpc !== '2.0') return;
+  if (data.method === undefined) {
+    const entry = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (entry) data.error ? entry.reject(new Error(data.error.message || 'Request failed')) : entry.resolve(data.result);
+  } else if (data.method === 'ui/notifications/host-context-changed') {
+    applyTheme(data.params);
+  } else if (data.id !== undefined) {
+    const known = data.method === 'ping' || data.method === 'ui/resource-teardown';
+    post({ id: data.id, ...(known ? { result: {} } : { error: { code: -32601, message: 'Method not found' } }) });
+  }
+});
+function applyTheme(context) {
+  const root = document.documentElement.style;
+  if (context?.theme === 'light' || context?.theme === 'dark') root.colorScheme = context.theme;
+  for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
+    if (name.startsWith('--') && typeof value === 'string') root.setProperty(name, value);
+  }
+}
+async function call(name, args = {}) {
+  const result = await request('tools/call', { name, arguments: args });
+  // A failed task still carries its details; only a refused call has none.
+  if (result.structuredContent) return result.structuredContent;
+  if (result.isError) throw new Error(result.content?.[0]?.text || 'Something went wrong');
+  return {};
+}
+
+// --- Drawing (text only: answers and file names are never treated as HTML) ----
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+function showProblem(text) { $('problem').textContent = text || ''; $('problem').hidden = !text; }
+const percent = n => `${Math.round(n * 100)}%`;
+const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+
+function drawQuota({ workers, order }) {
+  $('plans').replaceChildren(...workers.map(w => {
+    const card = el('div', { className: 'plan' }, el('b', { textContent: PLAN_NAMES[w.name] || w.name }));
+    if (!w.installed) card.append(el('span', { className: 'note', textContent: `Not installed (${w.bin})` }));
+    else if (!w.reportsQuota) card.append(el('span', { className: 'note', textContent: 'Installed. Its quota is only shown in the app itself.' }));
+    else if (!w.limits.length) card.append(el('span', { className: 'note warn', textContent: 'Quota could not be read. Run "agy" once and sign in.' }));
+    for (const l of w.limits) {
+      const name = l.window === 'weekly' ? 'Week' : l.window === '5h' ? '5 hours' : l.window;
+      card.append(el('div', { className: 'limit' },
+        el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${percent(l.left)} left` })),
+        el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${percent(l.left)} left` }),
+        el('span', { className: 'reset', textContent: l.resets ? `Resets ${when(l.resets)}` : '' })));
+    }
+    return card;
+  }));
+  $('order').textContent = order.length ? `Automatic tries: ${order.map(n => PLAN_NAMES[n]).join(', then ')}.` : 'No plan is available for automatic choice.';
+  const chosen = $('worker').value || 'auto';
+  $('worker').replaceChildren(el('option', { value: 'auto', textContent: 'Automatic' }),
+    ...workers.map(w => el('option', { value: w.name, textContent: PLAN_NAMES[w.name] || w.name, disabled: !w.installed })));
+  $('worker').value = chosen;
+}
+
+let folder = '';
+const open = new Map(); // task id -> details, once loaded
+let drawn = '';
+
+function drawState(state) {
+  folder = state.folder;
+  showProblem(state.problem);
+  const folders = [...new Set([folder, ...state.folders])].filter(Boolean);
+  const options = [...folders, ''];
+  const select = $('folder');
+  if ([...select.options].map(o => o.value).join('\n') !== options.join('\n')) {
+    select.replaceChildren(...options.map(f => el('option', { value: f, textContent: f ? `${f.split(/[\\/]/).filter(Boolean).pop()} (${f})` : 'Other folder…' })));
+  }
+  if ($('otherRow').hidden) select.value = folder;
+  if (!folder) { select.value = ''; $('otherRow').hidden = false; }
+
+  // Redraw only on change, so selected text and keyboard focus survive the polling.
+  const key = JSON.stringify([state.tasks, [...open]]);
+  if (key === drawn) return;
+  drawn = key;
+  const focused = document.activeElement?.dataset?.focus;
+  $('tasks').replaceChildren(...state.tasks.map(drawTask));
+  if (focused) document.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
+  $('empty').hidden = state.tasks.length > 0;
+  $('tasks').hidden = state.tasks.length === 0;
+}
+
+function drawTask(t) {
+  const [label, tone] = STATES[t.state] || [t.state, ''];
+  const meta = [PLAN_NAMES[t.worker] || t.worker, t.write === null ? '' : t.write ? 'can edit files' : 'read only', t.seconds ? `${t.seconds} s` : '', when(t.started)];
+  const button = el('button', { type: 'button', className: 'task', ariaExpanded: String(open.has(t.id)), onclick: () => toggle(t.id) },
+    el('span', { className: 'title', textContent: t.task }), el('span', { className: tone, textContent: label }),
+    el('span', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }));
+  button.dataset.focus = t.id;
+  const item = el('li', {}, button);
+  if (open.has(t.id)) item.append(drawDetail(t, open.get(t.id)));
+  return item;
+}
+
+function drawDetail(t, full) {
+  const box = el('div', { className: 'detail' });
+  const part = (title, text, tone = '') => box.append(el('h3', { textContent: title, className: tone }), el('pre', { textContent: text, tabIndex: 0 }));
+  if (!full) { box.append(el('p', { className: 'note', textContent: 'Loading…' })); return box; }
+  if (full.result) part('Answer', full.result.trim());
+  if (full.files) part('Changed files in Git (check them before you commit)', full.files);
+  if (full.error) part(t.state === 'done' ? 'Warning' : 'What went wrong', full.error, t.state === 'done' ? 'warn' : 'bad');
+  if (t.state === 'cancelled' && t.write) box.append(el('p', { className: 'note warn', textContent: 'It was stopped while it could edit files. Check "git diff" for half-finished changes.' }));
+  part('Task', full.task.trim());
+  if (t.state === 'running' && t.canCancel) {
+    const stop = el('button', { type: 'button', textContent: 'Stop task', onclick: () => run(async () => { stop.disabled = true; await call('panel_cancel', { id: t.id }); await poll(); }) });
+    stop.dataset.focus = `stop-${t.id}`;
+    box.append(el('p', {}, stop));
+  }
+  return box;
+}
+
+// --- Actions -----------------------------------------------------------------
+
+let last = null;
+async function run(action) {
+  try { await action(); } catch (e) { showProblem(e.message); }
+}
+async function loadDetail(id) {
+  const { task } = await call('delegate_result', { folder, id, wait_seconds: 0 });
+  if (open.has(id)) open.set(id, task);
+}
+async function toggle(id) {
+  if (open.has(id)) { open.delete(id); return drawState(last); }
+  open.set(id, null);
+  drawState(last);
+  await run(async () => { await loadDetail(id); drawState(last); });
+}
+
+let polling = false;
+async function poll(target = folder) {
+  if (polling && target === folder) return;
+  polling = true;
+  try {
+    const state = await call('panel_state', target ? { folder: target } : {});
+    // Reload open answers whose state changed since they were loaded.
+    for (const t of state.tasks) {
+      const full = open.get(t.id);
+      if (full && (full.state !== t.state || full.error !== t.error)) { folder = state.folder; await loadDetail(t.id); }
+    }
+    last = state;
+    drawState(state);
+  } finally { polling = false; }
+}
+async function loadQuota(refresh) {
+  $('refresh').disabled = true;
+  try { drawQuota(await call('panel_quota', { refresh })); } finally { $('refresh').disabled = false; }
+}
+function switchFolder(target) { open.clear(); drawn = ''; return run(() => poll(target)); }
+
+$('folder').onchange = e => {
+  $('otherRow').hidden = e.target.value !== '';
+  if (e.target.value) switchFolder(e.target.value); else $('other').focus();
+};
+$('useOther').onclick = () => run(async () => {
+  const state = await call('panel_state', { folder: $('other').value.trim() });
+  if (state.problem) throw new Error(state.problem);
+  $('otherRow').hidden = true;
+  await switchFolder(state.folder);
+});
+$('refresh').onclick = () => run(() => loadQuota(true));
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+const labelStart = () => { $('startButton').textContent = mode() === 'edit' ? 'Start and allow edits' : 'Start task'; };
+document.querySelectorAll('input[name=mode]').forEach(i => { i.onchange = labelStart; });
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const task = $('task').value.trim();
+  if (!task) { $('formNote').textContent = 'Write the task first.'; $('task').focus(); return; }
+  run(async () => {
+    $('startButton').disabled = true;
+    $('formNote').textContent = 'Starting…';
+    try {
+      const started = await call(mode() === 'edit' ? 'delegate_edit' : 'delegate_task', { folder, task, worker: $('worker').value || 'auto', wait_seconds: 0 });
+      $('task').value = '';
+      document.querySelector('input[name=mode][value=read]').checked = true; // edits are allowed per task
+      labelStart();
+      $('formNote').textContent = 'Started. You can close this panel; the answer is kept in the list.';
+      open.set(started.task.id, started.task);
+      showProblem('');
+      await poll();
+    } catch (err) {
+      $('formNote').textContent = '';
+      throw err;
+    } finally { $('startButton').disabled = false; }
+  });
+};
+
+(async () => {
+  if (window.parent === window) return showProblem('This page only works inside Antigravity.');
+  try {
+    const host = await request('ui/initialize', {
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0' }, appCapabilities: {}
+    });
+    applyTheme(host.hostContext);
+    post({ method: 'ui/notifications/initialized' });
+  } catch (e) { return showProblem(`Antigravity did not accept the panel: ${e.message}`); }
+  run(() => loadQuota(false));
+  await run(() => poll());
+  let ticks = 0;
+  setInterval(() => {
+    const busy = last?.tasks.some(t => t.state === 'running');
+    if (!document.hidden && folder && (busy || ++ticks % 4 === 0)) run(() => poll());
+  }, 2000);
+})();
+</script>
+</body>
+</html>

@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync, execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const { rankWorkers, parseArgs } = require('../delegate');
 
 const SCRIPT = path.join(__dirname, '..', 'quotabridge.js');
@@ -14,7 +15,11 @@ const DAY = 24 * 3600e3;
 /** A project plus a fake `codex` whose behaviour is the given JavaScript. */
 function setup(t, codexJs = '') {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'delegate-')));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const closers = []; // servers must stop before their project is deleted
+  t.after(async () => {
+    for (const close of closers) await close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
   const bin = path.join(root, 'bin');
   const dir = path.join(root, 'my project');
   const home = path.join(root, 'home');
@@ -31,13 +36,14 @@ const answer = (s) => fs.writeFileSync(args[args.indexOf('--output-last-message'
 ${codexJs}`);
   fs.writeFileSync(path.join(bin, 'codex.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
   fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
-  const env = { ...process.env, HOME: home, USERPROFILE: home, OPENAI_API_KEY: 'sk-should-not-leak' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, APPDATA: home, OPENAI_API_KEY: 'sk-should-not-leak' };
   delete env.QUOTABRIDGE_DELEGATED;
+  delete env.QUOTABRIDGE_HOME;
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
   const gitDir = path.dirname(execFileSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0]);
   env[pathKey] = [bin, gitDir, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32')] : ['/bin'])].join(path.delimiter);
   const run = (args, opts = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env: { ...env, ...opts.env }, input: opts.input, encoding: 'utf8' });
-  return { dir, home, run };
+  return { root, dir, home, env, run, closers };
 }
 
 test('auto prefers quota that would expire, and skips empty pools', () => {
@@ -103,7 +109,7 @@ test('web tasks are prepared and collected', (t) => {
 
 test('install fills in the skill and never replaces a foreign one', (t) => {
   const { home, run } = setup(t);
-  const places = { claude: '.claude/skills', antigravity: '.gemini/config/skills', codex: '.agents/skills' };
+  const places = { claude: '.claude/skills', codex: '.agents/skills' };
   for (const [app, place] of Object.entries(places)) {
     const file = path.join(home, place, 'delegate', 'SKILL.md');
     assert.equal(run(['install', app]).status, 0);
@@ -116,4 +122,117 @@ test('install fills in the skill and never replaces a foreign one', (t) => {
     assert.match(run(['install', app]).stderr, /not ours/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
   }
+});
+
+// --- Antigravity plugin ------------------------------------------------------
+
+/** Talks to the plugin server the way Antigravity does: JSON lines, with one open project. */
+async function connect({ env, dir, closers }, server = path.join(__dirname, '..', 'antigravity', 'server.js')) {
+  const child = spawn(process.execPath, [server], { env, cwd: path.dirname(server), stdio: ['pipe', 'pipe', 'inherit'] });
+  const exited = new Promise(resolve => child.on('exit', resolve));
+  closers.push(() => { child.stdin.end(); return exited; });
+  const waiting = new Map();
+  let nextId = 1;
+  let buffer = '';
+  let sawRoots;
+  const rootsSent = new Promise(resolve => { sawRoots = resolve; });
+  const write = msg => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+  child.stdout.on('data', (d) => {
+    buffer += d;
+    for (let i; (i = buffer.indexOf('\n')) >= 0;) {
+      const msg = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      if (msg.method === 'roots/list') { write({ id: msg.id, result: { roots: [{ uri: pathToFileURL(dir).href }] } }); sawRoots(); }
+      else { waiting.get(msg.id)?.(msg); waiting.delete(msg.id); }
+    }
+  });
+  const request = (method, params = {}) => new Promise((resolve) => { waiting.set(nextId, resolve); write({ id: nextId++, method, params }); });
+  const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: { roots: {} } });
+  write({ method: 'notifications/initialized' });
+  await rootsSent;
+  const call = async (name, args = {}) => (await request('tools/call', { name, arguments: args })).result;
+  return { init, request, call };
+}
+
+test('the plugin offers its tools and panel, and rejects unknown requests', async (t) => {
+  const { init, request } = await connect(setup(t));
+  assert.equal(init.result.protocolVersion, '2025-11-25');
+  assert.equal((await request('server/discover')).error.code, -32601);
+  const { tools } = (await request('tools/list')).result;
+  const tool = name => tools.find(x => x.name === name);
+  assert.equal(tool('delegate_edit').annotations.destructiveHint, true);
+  assert.deepEqual(tool('panel_cancel')._meta.ui.visibility, ['app']);
+  const uri = tool('quotabridge_panel')._meta.ui.resourceUri;
+  const [page] = (await request('resources/read', { uri })).result.contents;
+  assert.equal(page.mimeType, 'text/html;profile=mcp-app');
+  assert.doesNotMatch(page.text, /innerHTML|https?:/, 'self-contained, and answers are never treated as HTML');
+  assert.ok((await request('resources/read', { uri: 'ui://quotabridge/../server.js' })).error);
+});
+
+test('the plugin runs a task in the open project and returns the answer', async (t) => {
+  const { call } = await connect(setup(t, 'answer("sandbox " + args[args.indexOf("--sandbox") + 1] + ": " + brief);'));
+  const res = await call('delegate_task', { task: 'Say "hi" & <b>' });
+  assert.ok(!res.isError, res.content[0].text);
+  assert.match(res.content[0].text, /sandbox read-only: [^]*Say "hi" & <b>/);
+  const state = (await call('panel_state')).structuredContent;
+  assert.equal(state.tasks.length, 1);
+  assert.deepEqual([state.tasks[0].state, state.tasks[0].worker, state.tasks[0].write], ['done', 'codex', false]);
+});
+
+test('the plugin reports edits and failures', async (t) => {
+  const { call } = await connect(setup(t, `
+if (brief.includes('FAIL')) { console.error('quota used up'); process.exit(1); }
+fs.writeFileSync('a.txt', 'two'); answer('edited');`));
+  const edit = await call('delegate_edit', { task: 'edit it' });
+  assert.match(edit.content[0].text, /edited[^]*a\.txt/);
+  const fail = await call('delegate_task', { task: 'FAIL', worker: 'codex' });
+  assert.equal(fail.isError, true);
+  assert.match(fail.content[0].text, /quota used up/);
+});
+
+test('the plugin can stop a running task and its worker', async (t) => {
+  const ctx = setup(t, "fs.writeFileSync('worker.pid', String(process.pid)); setTimeout(() => {}, 60000);");
+  const { call } = await connect(ctx);
+  const { task } = (await call('delegate_edit', { task: 'never ends', worker: 'codex', wait_seconds: 0 })).structuredContent;
+  assert.equal(task.state, 'running');
+  const pidFile = path.join(ctx.dir, 'worker.pid');
+  for (let i = 0; i < 100 && !(fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8')); i++) await new Promise(r => setTimeout(r, 100));
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  await call('panel_cancel', { id: task.id });
+  const after = (await call('delegate_result', { id: task.id })).structuredContent.task;
+  assert.ok(['cancelled', 'stopped'].includes(after.state));
+  for (let i = 0; i < 50; i++) { try { process.kill(pid, 0); } catch { break; } await new Promise(r => setTimeout(r, 100)); }
+  assert.throws(() => process.kill(pid, 0), 'the worker is gone');
+  assert.equal((await call('panel_state')).structuredContent.tasks[0].state, 'cancelled');
+  assert.ok(!fs.existsSync(path.join(ctx.dir, '.delegate', 'write.lock')));
+});
+
+test('the plugin refuses unsafe folders, wrong input, and nested delegation', async (t) => {
+  const ctx = setup(t, 'answer("ok")');
+  const { call } = await connect(ctx);
+  for (const folder of [ctx.home, ctx.root, path.parse(ctx.root).root]) {
+    assert.match((await call('delegate_task', { folder, task: 'x' })).content[0].text, /home folder/, folder);
+  }
+  for (const [args, message] of [
+    [{ task: 'x', folder: 'relative' }, /full path/], [{ task: ' ' }, /empty/], [{ task: 'x', worker: 'constructor' }, /must be one of/]
+  ]) assert.match((await call('delegate_task', args)).content[0].text, message);
+  assert.match((await call('delegate_result', { id: '../../etc' })).content[0].text, /task id/);
+  const nested = await connect({ ...ctx, env: { ...ctx.env, QUOTABRIDGE_DELEGATED: '1' } });
+  assert.match((await nested.call('delegate_task', { task: 'x' })).content[0].text, /already a delegated task/);
+});
+
+test('install antigravity copies a plugin that works on its own', async (t) => {
+  const ctx = setup(t, 'answer("from the copy")');
+  const oldSkill = path.join(ctx.home, '.gemini', 'config', 'skills', 'delegate', 'SKILL.md');
+  fs.mkdirSync(path.dirname(oldSkill), { recursive: true });
+  fs.writeFileSync(oldSkill, 'old\n<!-- installed by quotabridge -->\n');
+  assert.equal(ctx.run(['install', 'antigravity']).status, 0);
+  assert.equal(ctx.run(['install', 'antigravity']).status, 0, 'can be updated');
+  assert.ok(!fs.existsSync(oldSkill), 'the older single skill is replaced');
+  const plugin = path.join(ctx.home, '.gemini', 'config', 'plugins', 'quotabridge');
+  assert.doesNotMatch(fs.readFileSync(path.join(plugin, 'skills', 'delegate', 'SKILL.md'), 'utf8'), /\{\{/);
+  const { call } = await connect(ctx, path.join(plugin, 'server.js'));
+  assert.match((await call('delegate_task', { task: 'x' })).content[0].text, /from the copy/);
+  fs.writeFileSync(path.join(plugin, 'plugin.json'), '{"name":"quotabridge"}');
+  assert.match(ctx.run(['install', 'antigravity']).stderr, /not ours/);
 });

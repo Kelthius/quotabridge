@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "quotabridge": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server.js"]
+    }
+  }
+}

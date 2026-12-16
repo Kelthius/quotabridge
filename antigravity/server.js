@@ -1,0 +1,308 @@
+'use strict';
+
+/**
+ * QuotaBridge inside Antigravity: a small MCP server (stdio, no dependencies) that offers
+ * delegation as tools and serves the panel. The work itself is done by "quotabridge.js run"
+ * in a separate process, so a long task never blocks the panel.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { fileURLToPath } = require('url');
+
+// Installed, everything sits in one folder; in the repository, the shared files are one level up.
+const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
+const core = require(path.join(APP_DIR, 'delegate.js'));
+
+const VERSION = require('./plugin.json').version;
+const PANEL_URI = 'ui://quotabridge/panel.html';
+const PANEL_MIME = 'text/html;profile=mcp-app';
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const MAX_WAIT_S = 50;
+const MAX_TASK_CHARS = 100000;
+const WORKER_NAMES = Object.keys(core.WORKERS);
+
+const children = new Map(); // task id -> running process
+let roots = [];
+
+class InputError extends Error {}
+
+// --- Folders -----------------------------------------------------------------
+
+function projectFolder(input) {
+  if (!input) {
+    if (roots.length === 1) return roots[0];
+    throw new InputError(roots.length ? `Several folders are open. Pass one as "folder": ${roots.join(', ')}` : 'Pass the full path of the project as "folder"');
+  }
+  if (typeof input !== 'string' || !path.isAbsolute(input)) throw new InputError('"folder" must be a full path');
+  let dir;
+  try { dir = fs.realpathSync.native(input); } catch { throw new InputError(`Folder not found: ${input}`); }
+  if (!fs.statSync(dir).isDirectory()) throw new InputError(`Not a folder: ${input}`);
+  // A worker reads what it finds, so never point one at a whole disk or home folder.
+  const toHome = path.relative(dir, fs.realpathSync.native(os.homedir()));
+  if (path.dirname(dir) === dir || !toHome || (!toHome.startsWith('..') && !path.isAbsolute(toHome))) {
+    throw new InputError('Choose a project folder, not your home folder or a whole disk');
+  }
+  return dir;
+}
+
+// --- Tasks -------------------------------------------------------------------
+
+function startTask({ folder, task, worker }, write) {
+  // A worker that has this plugin as well must not pass its task on.
+  if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
+  const dir = projectFolder(folder);
+  if (typeof task !== 'string' || !task.trim()) throw new InputError('"task" is empty');
+  if (task.length > MAX_TASK_CHARS) throw new InputError(`"task" is longer than ${MAX_TASK_CHARS} characters`);
+  if (worker !== undefined && worker !== 'auto' && !WORKER_NAMES.includes(worker)) {
+    throw new InputError(`"worker" must be one of: auto, ${WORKER_NAMES.join(', ')}`);
+  }
+  const record = core.createTask(dir, task, { state: 'running', write });
+  const args = [path.join(APP_DIR, 'quotabridge.js'), 'run', '--dir', dir, '--id', record.id, '--to', worker || 'auto'];
+  // No worker named: the request came from a chat that most likely runs on Gemini already.
+  if (!worker) args.push('--not', 'gemini');
+  if (write) args.push('--write');
+  const child = spawn(process.execPath, args, { cwd: dir, stdio: 'ignore', windowsHide: true });
+  children.set(record.id, child);
+  const finish = (error) => {
+    children.delete(record.id);
+    try {
+      if (['running', 'stopped'].includes(core.readTask(dir, record.id).state)) {
+        core.saveStatus(record, child.cancelled ? { state: 'cancelled', error: '' } : { state: 'failed', error });
+      }
+    } catch {} // the task folder was deleted meanwhile
+    if (write) core.releaseLock(dir, child.pid); // a stopped process cannot do it itself
+  };
+  child.on('error', e => finish(e.message));
+  child.on('exit', code => finish(`Stopped unexpectedly (exit code ${code})`));
+  return { dir, id: record.id };
+}
+
+function cancelTask(id) {
+  const child = children.get(id);
+  if (!child) throw new InputError('This task was not started from this window, or it has already finished');
+  child.cancelled = true;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+  else child.kill('SIGTERM'); // quotabridge.js then stops its worker
+}
+
+async function waitForTask(dir, id, seconds) {
+  const until = Date.now() + Math.min(MAX_WAIT_S, Math.max(0, Number(seconds) || 0)) * 1000;
+  for (;;) {
+    const task = core.readTask(dir, id, true);
+    if (task.state !== 'running' || Date.now() >= until) return task;
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+
+function describeTask(t) {
+  const who = `${t.worker || 'no worker yet'}${t.model ? ` (${t.model})` : ''}`;
+  if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
+  const parts = [`Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
+  if (t.result) parts.push(t.result.trim());
+  if (t.error) parts.push(`Note: ${t.error}`);
+  if (t.files) parts.push(`Files now changed in Git (review with "git diff"):\n${t.files}`);
+  return parts.join('\n\n');
+}
+
+const taskAnswer = (folder, t) => ({
+  content: [{ type: 'text', text: describeTask(t) }],
+  structuredContent: { folder, task: t },
+  ...(['failed', 'stopped'].includes(t.state) ? { isError: true } : {})
+});
+
+// --- Overview ----------------------------------------------------------------
+
+let overview = null; // { at, promise }
+function getOverview(refresh) {
+  if (refresh || !overview || Date.now() - overview.at > 60000) overview = { at: Date.now(), promise: core.getOverview([]) };
+  return overview.promise;
+}
+
+function folderState(folder) {
+  const recent = core.recentProjects();
+  let current = folder || roots[0] || recent[0] || '';
+  let problem = '';
+  let tasks = [];
+  if (current) {
+    try {
+      current = projectFolder(current);
+      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id) }));
+    } catch (e) { problem = e.message; }
+  }
+  return { folder: current, problem, folders: [...new Set([...roots, ...recent])], tasks };
+}
+
+// --- Tools -------------------------------------------------------------------
+
+const folderInput = { type: 'string', description: 'Full path of the project folder. Can be left out when one folder is open.' };
+const waitInput = { type: 'number', minimum: 0, maximum: MAX_WAIT_S, description: 'How long to wait for the answer (default 45).' };
+const taskInput = {
+  type: 'object',
+  properties: {
+    folder: folderInput,
+    task: { type: 'string', description: 'A complete brief: goal, exact files, limits, and answer format. The worker does not see this conversation.' },
+    worker: { type: 'string', enum: ['auto', ...WORKER_NAMES], description: 'Leave out to let QuotaBridge choose any plan except the Gemini models. "auto" may also choose those.' },
+    wait_seconds: waitInput
+  },
+  required: ['task'],
+  additionalProperties: false
+};
+const appOnly = { ui: { visibility: ['app'] } };
+
+const delegate = (write) => async (args) => {
+  const { dir, id } = startTask(args, write);
+  return taskAnswer(dir, await waitForTask(dir, id, args.wait_seconds ?? 45));
+};
+
+const TOOLS = [
+  {
+    name: 'quotabridge_panel',
+    title: 'Open QuotaBridge',
+    description: 'Opens the QuotaBridge panel and returns the remaining quota and recent delegated tasks.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: {
+      ui: { resourceUri: PANEL_URI },
+      'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: 'QuotaBridge' }, { type: 'global', title: 'QuotaBridge' }] }
+    },
+    async run() {
+      const quota = await getOverview();
+      const state = folderState();
+      const recent = state.tasks.slice(0, 5).map(t => `${t.id} ${t.state} ${t.worker}: ${t.task}`);
+      return { content: [{ type: 'text', text: `${core.describeOverview(quota)}\n\nRecent tasks in ${state.folder || 'no folder'}:\n${recent.join('\n') || 'none'}` }] };
+    }
+  },
+  {
+    name: 'delegate_task',
+    title: 'Delegate a read-only task',
+    description: 'Hands a read-only task (search, summary, review) to another AI plan on this computer and returns its answer. The worker is not allowed to change files.',
+    inputSchema: taskInput,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    run: delegate(false)
+  },
+  {
+    name: 'delegate_edit',
+    title: 'Delegate a task that edits files',
+    description: 'Hands a task to another AI plan on this computer and ALLOWS IT TO CHANGE FILES in the project. Use only when the user asked for changes.',
+    inputSchema: taskInput,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    run: delegate(true)
+  },
+  {
+    name: 'delegate_result',
+    title: 'Get a delegated answer',
+    description: 'Waits for a delegated task and returns its answer.',
+    inputSchema: {
+      type: 'object',
+      properties: { folder: folderInput, id: { type: 'string', description: 'Task id, such as 20260131120000-1a2b' }, wait_seconds: waitInput },
+      required: ['id'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async run(args) {
+      const dir = projectFolder(args.folder);
+      const { rel } = core.taskAt(dir, args.id);
+      if (!fs.existsSync(path.join(dir, rel))) throw new InputError(`No task ${args.id} in ${dir}`);
+      return taskAnswer(dir, await waitForTask(dir, args.id, args.wait_seconds ?? 45));
+    }
+  },
+  {
+    name: 'panel_state',
+    description: 'For the QuotaBridge panel: folders and tasks, without quota.',
+    inputSchema: { type: 'object', properties: { folder: folderInput }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: appOnly,
+    async run({ folder }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder) }; }
+  },
+  {
+    name: 'panel_quota',
+    description: 'For the QuotaBridge panel: installed apps and remaining quota.',
+    inputSchema: { type: 'object', properties: { refresh: { type: 'boolean' } }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: appOnly,
+    async run({ refresh }) { return { content: [{ type: 'text', text: 'Quota' }], structuredContent: await getOverview(refresh === true) }; }
+  },
+  {
+    name: 'panel_cancel',
+    description: 'For the QuotaBridge panel: stops a task that the panel or chat started.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ id }) { cancelTask(id); return { content: [{ type: 'text', text: `Stopped task ${id}` }] }; }
+  }
+];
+
+// --- Protocol ----------------------------------------------------------------
+
+const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+const rpcError = (code, message) => Object.assign(new Error(message), { code });
+
+async function handle(method, params) {
+  switch (method) {
+    case 'initialize':
+      return {
+        protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'quotabridge', title: 'QuotaBridge', version: VERSION }
+      };
+    case 'ping': return {};
+    case 'tools/list': return { tools: TOOLS.map(({ run, ...tool }) => tool) };
+    case 'resources/list': return { resources: [{ uri: PANEL_URI, name: 'QuotaBridge panel', mimeType: PANEL_MIME }] };
+    case 'resources/templates/list': return { resourceTemplates: [] };
+    case 'resources/read': {
+      if (params.uri !== PANEL_URI) throw rpcError(-32002, 'Resource not found');
+      const text = fs.readFileSync(path.join(__dirname, 'panel.html'), 'utf8');
+      return { contents: [{ uri: PANEL_URI, mimeType: PANEL_MIME, text, _meta: { ui: { prefersBorder: false } } }] };
+    }
+    case 'tools/call': {
+      const tool = TOOLS.find(t => t.name === params.name);
+      if (!tool) throw rpcError(-32602, `Unknown tool: ${params.name}`);
+      try {
+        return await tool.run(params.arguments || {});
+      } catch (e) {
+        return { content: [{ type: 'text', text: e.message }], isError: true };
+      }
+    }
+    default: throw rpcError(-32601, `Method not found: ${method}`);
+  }
+}
+
+let clientHasRoots = false;
+
+async function receive(msg) {
+  if (msg.method === undefined) {
+    if (msg.id === 'roots' && Array.isArray(msg.result?.roots)) {
+      roots = msg.result.roots.flatMap(r => { try { return [projectFolder(fileURLToPath(r.uri))]; } catch { return []; } });
+    }
+    return;
+  }
+  if (msg.id === undefined) {
+    const changed = msg.method === 'notifications/initialized' || msg.method === 'notifications/roots/list_changed';
+    if (changed && clientHasRoots) send({ id: 'roots', method: 'roots/list' });
+    return;
+  }
+  if (msg.method === 'initialize') clientHasRoots = !!msg.params?.capabilities?.roots;
+  try {
+    send({ id: msg.id, result: await handle(msg.method, msg.params || {}) });
+  } catch (e) {
+    send({ id: msg.id, error: { code: Number.isInteger(e.code) ? e.code : -32603, message: e.message } });
+  }
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  for (let i; (i = buffer.indexOf('\n')) >= 0;) {
+    const line = buffer.slice(0, i).trim();
+    buffer = buffer.slice(i + 1);
+    if (!line) continue;
+    let msg = null;
+    try { msg = JSON.parse(line); } catch { send({ id: null, error: { code: -32700, message: 'Parse error' } }); }
+    if (msg && typeof msg === 'object') receive(msg);
+  }
+});
+// Running tasks finish on their own; their answers stay in .delegate/.
+process.stdin.on('end', () => process.exit(0));

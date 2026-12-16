@@ -87,3 +87,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - Added GitHub Actions CI matrix (Ubuntu, macOS, Windows × Node 18/20/22) and comprehensive unit + live-server tests covering every security fix and feature above.
 7. **Delegation (`quotabridge.js`, `delegate.js`, `skills/delegate/`, `docs/DELEGATION.md`):**
    - Hands a task to another AI plan through its official CLI, or prepares it for a web chat connected through QuotaBridge.
+8. **Antigravity Plugin (`antigravity/`):**
+   - Shows remaining quota and runs delegated tasks from a panel in the Antigravity desktop app, or with `/delegate` in its chat.

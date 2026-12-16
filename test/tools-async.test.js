@@ -1051,6 +1051,7 @@ test('all JS files pass syntax check and tools/snapshots avoid fs.*Sync', () => 
   const jsFiles = [
     'quotabridge.js',
     'delegate.js',
+    path.join('antigravity', 'server.js'),
     'serve.js',
     'server.js',
     path.join('dashboard', 'app.js'),

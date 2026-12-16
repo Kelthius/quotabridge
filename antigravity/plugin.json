@@ -1,0 +1,14 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "quotabridge",
+  "displayName": "QuotaBridge",
+  "version": "1.0.0",
+  "description": "Hand tasks to your other AI plans (Codex, Claude Code, or Antigravity's second quota group) and see what is left.",
+  "logo": "assets/logo.svg",
+  "author": "Kelthius",
+  "homepage": "https://github.com/Kelthius/quotabridge",
+  "repository": "https://github.com/Kelthius/quotabridge",
+  "license": "MIT",
+  "keywords": ["quota", "delegate", "codex", "claude"],
+  "suggestedPrompts": ["Open the QuotaBridge panel", "Delegate a review of this project to another plan"]
+}

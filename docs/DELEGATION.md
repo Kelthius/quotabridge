@@ -70,6 +70,24 @@ Start a new session in that app and ask in plain words:
 
 In Claude Code, `/delegate` followed by the task is the surest way, because "delegate" can also mean its own subagents, which use the same quota. The assistant writes the brief, runs it on another plan, and checks the answer. It may ask you to allow the command. To remove the skill, delete the folder shown by `install`. If you move this repository, run `install` again.
 
+### Antigravity panel
+
+`install antigravity` adds a plugin with the same skill and a panel. Restart Antigravity afterwards.
+
+| Where | What you get |
+|---|---|
+| Desktop app 2.34 or newer | The panel under **Plugins → QuotaBridge**, or beside the chat when you say "open the QuotaBridge panel". `/delegate` in any chat |
+| Antigravity IDE and `agy` in a terminal | `/delegate` and text answers, no panel |
+| Antigravity on the web, cloud agents | Nothing: they run on Google's computers, where your other apps are not installed |
+
+In the panel, choose the project folder, write the task, and start it. **Can edit files** counts for one task only. Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
+
+In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, which is read-only. Keep the question for `delegate_edit`, which may change files.
+
+Tasks from a chat skip the Gemini group, because your chat most likely uses it already. Tasks from the panel may use every plan.
+
+To update, pull the repository and run `install antigravity` again. To remove it, run `agy plugin uninstall quotabridge`.
+
 ### 3. Or run it yourself
 
 Run these inside your project folder:
@@ -168,6 +186,8 @@ Your other assistant can read that short answer instead of all the files. If the
 
 | Message | What to do |
 |---|---|
+| The panel is missing in Antigravity | Update the desktop app to 2.34 or newer, restart it, and check that the plugin is enabled |
+| `Interrupted` in the panel | Antigravity or the computer was closed while the task ran. Start it again |
 | `not installed` | Open a new terminal. If `agy`, `codex`, or `claude` does not start there, install it |
 | `quota could not be read` | Run `agy` once and sign in |
 | `a tool required the "command" permission` | Antigravity blocks shell commands when nobody can approve them. Reword the task so it only needs files, or use `--to codex` |

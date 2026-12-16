@@ -37,6 +37,8 @@ Start a new session in that app and hand over a task. In Claude Code, type `/del
 /delegate find every place that reads the config file and list which ones ignore errors
 ```
 
+**In Antigravity**, `install antigravity` adds a plugin. Restart the desktop app and open **Plugins → QuotaBridge** to see what quota is left, start tasks, and read the answers. [What works in which Antigravity app](docs/DELEGATION.md#antigravity-panel)
+
 Or run a task yourself from any project folder:
 
 ```bash
