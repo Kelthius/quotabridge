@@ -133,3 +133,10 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - The panel shows when it waits for a copied Gemini answer in another project, and can stop that.
    - "Stop" takes at most 8 seconds in total, and the panel keeps working meanwhile.
    - A worker that writes endlessly is stopped instead of filling the memory.
+22. **`1.0.0-beta.5`, Easier to Follow:**
+   - A running task shows its step, plan, model, and time, with "Stop task" in the list. Running and waiting tasks come first. When another plan had to take over, the task says which one failed and why.
+   - The quota names each limit ("31% left this week"), says in how many hours it resets, and explains why Automatic leaves a plan out.
+   - Answers have a copy button, and a failed task can be written into the form again.
+   - `install antigravity` starts the copy once and says if it is incomplete. `setup` recognises an OpenCode that is too old and an installed plugin that is out of date.
+   - The dashboard says whether only this computer or a public address can reach it, and whether changes are asked for. Its windows and tiles work with the keyboard.
+   - Fixed: `server/index.js`, started directly, ignored `--no-tunnel` and opened a public address. `quotabridge.js serve --no-tunnel` was never affected.

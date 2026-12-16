@@ -207,7 +207,7 @@ test('failures, timeouts, parallel writers, and nested delegation are refused cl
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /exit code 3 \(limit reached\)/);
   const t0 = Date.now();
-  assert.match(run(['run', '--to', 'codex', '--timeout', '0.03', 'HANG']).stderr, /timed out/);
+  assert.match(run(['run', '--to', 'codex', '--timeout', '0.03', 'HANG']).stderr, /no answer within/);
   assert.ok(Date.now() - t0 < 20000);
   assert.match(run(['run', 'x'], { env: { QUOTABRIDGE_DELEGATED: '1' } }).stderr, /already a delegated task/);
   const lock = path.join(dir, '.delegate', 'write.lock');
@@ -806,4 +806,40 @@ w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = 
   await wait(project.dir, b);
   await plugin.call('panel_delete', { folder: project.dir, key, ids: [b] });
   assert.equal(await waiting(project.dir), undefined, 'deleted');
+});
+
+test('a task shows its step and model while it runs, and which plans were tried first', async (t) => {
+  const { dir, run } = setup(t, `fs.copyFileSync(require('path').join(process.cwd(), '.delegate', fs.readdirSync('.delegate').filter(d => /^\\d/.test(d))[0], 'status.json'), '../seen.json'); console.error('limit reached'); process.exit(1);`,
+    `emit({ type: 'text', part: { messageID: 'm', text: 'from opencode' } });`);
+  assert.equal(run(['run', '--for', 'think', 'x']).status, 0);
+  const seen = JSON.parse(fs.readFileSync(path.join(dir, '..', 'seen.json'), 'utf8'));
+  assert.deepEqual([seen.state, seen.step, seen.worker], ['running', 'working', 'codex']);
+  const [task] = listTasks(dir);
+  assert.deepEqual([task.state, task.worker, task.kind, task.step], ['done', 'opencode', 'think', '']);
+  assert.equal(task.tried.length, 1);
+  assert.match(`${task.tried[0].worker}: ${task.tried[0].error}`, /^codex: .*exit code 1/);
+});
+
+test('an incomplete copy of the plugin is noticed during install, and setup shows its version', (t) => {
+  const { root, home, run } = setup(t);
+  assert.match(run(['setup']).stdout, /Antigravity plugin: not installed/);
+  assert.match(run(['install', 'antigravity']).stdout, /Installed version \d/);
+  assert.match(run(['setup']).stdout, /Antigravity plugin: [\w.-]+, up to date/);
+  const manifest = path.join(home, '.gemini', 'config', 'plugins', 'quotabridge', 'plugin.json');
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), version: '0.9.0' }));
+  assert.match(run(['setup']).stdout, /Antigravity plugin: 0\.9\.0, but this folder has .*install antigravity/);
+  // A download with a damaged file.
+  const broken = path.join(root, 'broken');
+  for (const f of ['quotabridge.js', 'delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'setup.js', 'package.json', 'LICENSE', 'antigravity', 'skills']) fs.cpSync(path.join(__dirname, '..', f), path.join(broken, f), { recursive: true });
+  fs.writeFileSync(path.join(broken, 'antigravity', 'server.js'), 'throw new Error("half a file")');
+  const res = spawnSync(process.execPath, [path.join(broken, 'quotabridge.js'), 'install', 'antigravity'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /not installed completely .*half a file.*run this again/);
+});
+
+test('setup says when OpenCode is too old', (t) => {
+  const { root, run } = setup(t, '', ';');
+  const fake = path.join(root, 'bin', 'opencode-fake.js');
+  fs.writeFileSync(fake, fs.readFileSync(fake, 'utf8').replace('v2.5.1', '1.14.3'));
+  assert.match(run(['setup']).stdout, /\[update\] +OpenCode[^]*version 2 or newer/);
 });

@@ -1673,3 +1673,8 @@
     .toast-stack { right: 12px; bottom: 12px; }
   }
 
+  /* Where the keyboard is. Windows get the focus themselves, so they show no ring. */
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .input-text:focus-visible, .calls-search:focus-visible { outline: 2px solid var(--gold); }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
+  aside:focus, [role=dialog]:focus, [role=alertdialog]:focus { outline: none; }

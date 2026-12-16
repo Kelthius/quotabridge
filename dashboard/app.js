@@ -1175,6 +1175,62 @@ async function submitRevertModal(force, btn){
 async function revertCall(id){
   openRevertModal(id);
 }
+/** Who can reach this server, in words. */
+function reachOf(d){
+  if (!d || d.tunnelMode === 'none') return { badge: 'ONLY THIS COMPUTER', text: 'Only this computer', tone: 'ok' };
+  if (!d.mcpBaseUrl) return { badge: 'NO PUBLIC ADDRESS YET', text: 'No public address yet', tone: 'info' };
+  return { badge: 'PUBLIC ADDRESS', text: 'Public address, protected by sign-in', tone: 'info' };
+}
+
+// Drawers and questions, for people who use the keyboard or a screen reader. The code that opens and
+// closes them stays as it is: this watches what is shown, moves the focus in, keeps it there, and puts it back.
+const WINDOWS = ['callDrawer', 'toolDrawer', 'consoleDrawer', 'securityDrawer', 'oauthDrawer', 'presetsDrawer', 'profilesDrawer', 'profileDetailDrawer',
+  'introOverlay', 'rotateTokenOverlay', 'revertModalOverlay', 'oauthApprovalOverlay', 'toolApprovalOverlay'];
+const isWindowOpen = el => (el.tagName === 'ASIDE' ? el.classList.contains('open') : getComputedStyle(el).display !== 'none');
+function watchWindows(){
+  const open = []; // { el, from }: the last one is on top
+  const reachable = el => [...el.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter(x => x.tabIndex >= 0 && !x.disabled && x.getClientRects().length);
+  const update = () => {
+    for (const el of WINDOWS.map(id => document.getElementById(id)).filter(Boolean)) {
+      const at = open.findIndex(w => w.el === el);
+      const shown = isWindowOpen(el);
+      if (el.tagName === 'ASIDE' && el.inert === shown) el.inert = !shown; // a closed drawer is only moved out of sight
+      if (shown && at < 0) {
+        open.push({ el, from: document.activeElement });
+        // Not on a button: whoever is typing must not approve something with the next key.
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      } else if (!shown && at >= 0) {
+        const [{ from }] = open.splice(at, 1);
+        if (open.length) open.at(-1).el.focus({ preventScroll: true });
+        else if (from?.isConnected) from.focus({ preventScroll: true });
+      }
+    }
+  };
+  for (const id of WINDOWS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const title = el.querySelector('h2');
+    if (title) title.id ||= id + 'Title';
+    el.setAttribute('role', /Approval/.test(id) ? 'alertdialog' : 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    if (title) el.setAttribute('aria-labelledby', title.id); else el.setAttribute('aria-label', 'Tool call detail');
+    new MutationObserver(update).observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+  }
+  update();
+  document.addEventListener('keydown', (e) => {
+    const tile = e.target.closest?.('.telemetry-clickable');
+    if (tile && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tile.click(); return; }
+    const top = open.at(-1)?.el;
+    if (e.key !== 'Tab' || !top) return;
+    const all = reachable(top);
+    const goTo = !top.contains(document.activeElement) || (!e.shiftKey && document.activeElement === all.at(-1)) ? all[0]
+      : e.shiftKey && [all[0], top].includes(document.activeElement) ? all.at(-1) : null;
+    if (goTo) { e.preventDefault(); goTo.focus(); }
+  });
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') watchWindows();
+
 function syncBodyScrollLock(){
   const anyDrawer = !!document.querySelector('#callDrawer.open, #toolDrawer.open, #consoleDrawer.open, #securityDrawer.open, #oauthDrawer.open, #presetsDrawer.open, #profilesDrawer.open, #profileDetailDrawer.open');
   const anyModal = ['oauthApprovalOverlay', 'rotateTokenOverlay', 'revertModalOverlay', 'introOverlay'].some(id => {
@@ -5736,7 +5792,9 @@ async function tick(){
     const effReadOnly = !!d.readOnly || !!d.profilesSummary?.activeProfileReadOnly;
     const effDisableShell = !!d.disableShell || !!d.profilesSummary?.activeProfileShellDisabled;
     const badgeParts = ['ONLINE', 'v' + (d.version || '?'), folder];
+    badgeParts.push(reachOf(d).badge);
     if (effReadOnly) badgeParts.push('READ-ONLY');
+    else badgeParts.push(d.confirmWrites ? 'ASKS BEFORE CHANGES' : 'CHANGES WITHOUT ASKING');
     if (effDisableShell) badgeParts.push('SHELL OFF');
     if (d.protectSecrets === false) badgeParts.push('SECRETS UNGUARDED');
     if (d.skipJail) badgeParts.push('JAIL BYPASSED');
@@ -5819,6 +5877,11 @@ async function tick(){
 
     const displayedEndpoint = d.includeTokenInLink ? d.mcpUrl : d.mcpBaseUrl;
     document.getElementById('mcpUrl').value = displayedEndpoint || (d.tunnelMode === 'none' ? location.origin + '/mcp' : '(tunnel starting...)');
+    const reach = document.getElementById('reachPill');
+    if (reach && reach.textContent !== reachOf(d).text) {
+      reach.textContent = reachOf(d).text;
+      reach.className = 'pill ' + reachOf(d).tone;
+    }
     const lmUrl = document.getElementById('linkModeUrlOnly'), lmTok = document.getElementById('linkModeWithToken');
     if (lmUrl && lmTok) {
       lmUrl.classList.toggle('active', !d.includeTokenInLink);

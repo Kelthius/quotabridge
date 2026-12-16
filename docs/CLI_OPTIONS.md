@@ -28,7 +28,7 @@ If `[project-folder]` is omitted, QuotaBridge serves the current working directo
 | `--read-only` | `QUOTABRIDGE_READ_ONLY=1` | Off | Disable all file mutations and command execution tools. |
 | `--enable-shell` | `QUOTABRIDGE_ENABLE_SHELL=1` | Off | Enable arbitrary `execute_command` shell execution (OFF by default). |
 | `--allow-secrets` | `QUOTABRIDGE_PROTECT_SECRETS=0` | Off (Secret Guard ON) | Disable Secret Guard and `.quotabridgeignore` blocking. |
-| `--dangerously-skip-jail` | `QUOTABRIDGE_SKIP_JAIL=1` | Off (Jail ON) | Disable Folder Jail so tools can access outside the project root. |
+| `--dangerously-skip-jail` | `QUOTABRIDGE_SKIP_JAIL=1` | Off (Jail ON) | Disable Folder Jail (dashboard: "Allow Access Outside the Project") so tools can access outside the project root. |
 | `--confirm-writes` | `QUOTABRIDGE_CONFIRM_WRITES=1` | **On** (turn off with `--no-confirm-writes`, `QUOTABRIDGE_CONFIRM_WRITES=0`, or in the dashboard) | Pause writes, edits, deletes, moves, shell commands, CLI executions, and `fetch_url` calls until manually approved in the local dashboard. |
 | `--audit-log` | `QUOTABRIDGE_AUDIT_LOG=1` | Off | Write redacted JSONL tool-call audit records to `~/.quotabridge/audit.jsonl` (rotated at 5 MB, `0600` / Windows SID ACL). |
 | `--allow-query-token` | `QUOTABRIDGE_ALLOW_QUERY_TOKEN=1` | Off | Opt-in legacy `?token=<token>` query string authentication (disabled by default to prevent URL log leakage). |

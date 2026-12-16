@@ -214,6 +214,12 @@ console.error = (...parts) => { origConsoleError(...parts); pushServerLog('error
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
 require('./cli-options').checkCliOptions(args);
+// serve.js passes the choice in the environment. Started directly, the option must count as well:
+// --no-tunnel may never end in a public address.
+if (args.includes('--no-tunnel')) {
+  process.env.QUOTABRIDGE_TUNNEL = 'none';
+  delete process.env.QUOTABRIDGE_PUBLIC_URL;
+}
 const VALUE_FLAGS = new Set(['--port', '--token', '--tunnel-idle-minutes']);
 function argValue(name, fallback) {
   const i = args.indexOf(name);

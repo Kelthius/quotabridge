@@ -15,7 +15,7 @@
     --muted: light-dark(#6f6255, #a3968a);
     --line: light-dark(#e0d6c9, #2f2923);
     --edge: light-dark(#8c7f70, #73675a); /* borders of things you fill in: 3:1 against what is around them */
-    --ok: light-dark(#15803d, #4ade80);
+    --ok: light-dark(#14753a, #4ade80);
     --warn: light-dark(#a15c07, #f59e0b);
     --bad: light-dark(#c62222, #fca5a5);
     --accent: light-dark(#c2410c, #f59e0b);
@@ -72,6 +72,15 @@
   .detail { padding: 0 4px 14px; }
   .detail h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
   pre { margin: 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
+  .line { display: flex; align-items: center; gap: 8px; }
+  .line .task { flex: 1; min-width: 0; }
+  .line > button:last-child:not(.task) { flex: none; }
+  .part { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 4px; }
+  .part h3 { margin: 0; }
+  .part button { font-size: 12px; padding: 3px 10px; }
+  .plansLeft span { display: inline-block; margin-right: 14px; }
+  [aria-invalid=true] { border-color: var(--bad); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -90,7 +99,7 @@
       <button type="button" id="useOther">Use this folder</button>
       <button type="button" id="keepFolder">Cancel</button>
     </div>
-    <p id="left" class="note"></p>
+    <p id="left" class="note plansLeft"></p>
   </div>
 
   <section>
@@ -105,14 +114,14 @@
         <option value="edit">Change code</option>
         <option value="design">Design a page or interface</option>
       </select>
-      <div id="logRow" class="gap" hidden><label class="field" for="log">Log file inside the project</label><input type="text" id="log" spellcheck="false" placeholder="logs/build.log"></div>
+      <div id="logRow" class="gap" hidden><label class="field" for="log">Log file inside the project</label><input type="text" id="log" aria-describedby="formNote" spellcheck="false" placeholder="logs/build.log"></div>
       <label class="field gap" for="task" id="taskLabel">Task</label>
-      <textarea id="task"></textarea>
+      <textarea id="task" aria-describedby="hint formNote"></textarea>
       <p class="note" id="hint"></p>
-      <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas. Images, PDFs, and Office files work too</label><input type="text" id="files" spellcheck="false" placeholder="src/cart.js, docs"></div>
+      <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas. Images, PDFs, and Office files work too</label><input type="text" id="files" aria-describedby="formNote" spellcheck="false" placeholder="src/cart.js, docs"></div>
       <div class="row">
         <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"><option value="auto">Automatic</option><option value="web">Gemini web (you copy and paste)</option></select></div>
-        <button type="submit" class="primary" id="startButton">Start task</button>
+        <button type="submit" class="primary" id="startButton" aria-describedby="target">Start task</button>
       </div>
       <p id="target" class="target" role="status"></p>
       <p id="planNote" class="note"></p>
@@ -123,6 +132,7 @@
   <section>
     <div class="head"><h2>Tasks in this project</h2><button type="button" id="clear" hidden>Delete finished tasks</button></div>
     <p id="cleared" class="note" role="status"></p>
+    <p id="news" class="sr" role="status"></p>
     <div id="watching" class="row" hidden><span id="watchingText" class="grow note"></span><button type="button" id="stopWatching">Stop waiting</button></div>
     <ul id="tasks"></ul>
     <p id="total" class="note"></p>
@@ -207,23 +217,39 @@ function nameOf(dir) {
 const percent = n => `${Math.round(n * 100)}%`;
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
+const left = n => (n > 0 && n < .01 ? 'under 1%' : percent(n));
+const USED_UP = .05; // Automatic skips a plan below this, see delegate.js
+const WINDOWS = { weekly: ['Week', 'this week'], '5h': ['5 hours', 'for 5 hours'], monthly: ['Month', 'this month'] };
+/** "in 3 hours (Wed, 16 Dec, 18:02)": the first part is quick to read, the second one exact. */
+function resetText(iso, now = Date.now()) {
+  const ms = Date.parse(iso) - now;
+  if (isNaN(ms)) return '';
+  if (ms <= 0) return 'The reset time has passed. Press Refresh';
+  const [n, unit] = ms < 5400e3 ? [Math.max(1, Math.round(ms / 60e3)), 'minute'] : ms < 36 * 3600e3 ? [Math.round(ms / 3600e3), 'hour'] : [Math.round(ms / 86400e3), 'day'];
+  return `Resets in ${n} ${unit}${n === 1 ? '' : 's'} (${when(iso)})`;
+}
+
 let orders = {};
+let checked = ''; // when the numbers on the page were read
 function drawQuota({ workers, orders: byKind }) {
   orders = byKind;
-  const tight = workers.filter(w => w.installed && w.limits.length).map(w => `${PLAN_NAMES[w.name]} ${percent(Math.min(...w.limits.map(l => l.left)))}`);
-  $('left').textContent = `${tight.length ? `Left: ${tight.join(' · ')}. ` : ''}Checked at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, details below.`;
+  checked = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const known = workers.filter(w => w.installed && w.limits.length);
+  $('left').replaceChildren(...known.map(w => el('span', { textContent: `${PLAN_NAMES[w.name]}: ${w.limits.map(l => `${left(l.left)} left ${WINDOWS[l.window]?.[1] || l.window}`).join(', ')}`, className: w.limits.some(l => l.left < USED_UP) ? 'warn' : '' })),
+    el('span', { textContent: `Checked at ${checked}` }));
   const off = workers.filter(w => !w.installed).map(w => PLAN_NAMES[w.name] || w.name);
   $('off').textContent = off.length ? `Not connected: ${off.join(', ')}. To add one, run "node quotabridge.js setup".` : '';
   $('plans').replaceChildren(...workers.filter(w => w.installed).map(w => {
     const card = el('div', { className: 'plan' }, el('b', { textContent: PLAN_NAMES[w.name] || w.name }));
     if (w.note) card.append(el('span', { className: 'note', textContent: `${w.note}.` }));
     for (const l of w.limits) {
-      const name = l.window === 'weekly' ? 'Week' : l.window === '5h' ? '5 hours' : l.window === 'monthly' ? 'Month' : l.window;
+      const name = WINDOWS[l.window]?.[0] || l.window;
       card.append(el('div', { className: 'limit' },
-        el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${percent(l.left)} left` })),
-        el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${percent(l.left)} left` }),
-        el('span', { className: 'reset', textContent: l.resets ? `Resets ${when(l.resets)}` : '' })));
+        el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${left(l.left)} left` })),
+        el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${left(l.left)} left` }),
+        el('span', { className: 'reset', textContent: resetText(l.resets) })));
     }
+    if (w.limits.some(l => l.left < USED_UP)) card.append(el('p', { className: 'note warn', textContent: 'Almost or fully used up, so Automatic leaves it out for now.' }));
     return card;
   }), el('div', { className: 'plan' }, el('b', { textContent: 'Gemini web' }),
     el('span', { className: 'note', textContent: 'You copy and paste. Google shows what is left only in Gemini itself: Settings, then Usage Limits.' })));
@@ -262,7 +288,10 @@ function drawState(state) {
   if (key === drawn) return;
   drawn = key;
   const focused = document.activeElement?.dataset?.focus;
-  $('tasks').replaceChildren(...state.tasks.map(drawTask));
+  tellNews(state.tasks);
+  // What needs you or is under way comes first.
+  const rank = t => (t.state === 'running' ? 0 : t.state === 'web' ? 1 : 2);
+  $('tasks').replaceChildren(...[...state.tasks].sort((a, b) => rank(a) - rank(b)).map(drawTask));
   if (asking && !asking.button.isConnected) stopAsking();
   if (focused) document.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
   const counted = state.tasks.filter(t => t.tokens);
@@ -273,26 +302,56 @@ function drawState(state) {
   $('clear').hidden = !state.tasks.some(t => !['running', 'web', 'unreadable'].includes(t.state));
 }
 
+let before = null; // { folder, states }: to tell screen readers what finished since the last look
+function tellNews(tasks) {
+  const same = before?.folder === folder ? before.states : {};
+  const done = tasks.filter(t => ['running', 'web'].includes(same[t.id]) && same[t.id] !== t.state);
+  if (done.length) $('news').textContent = done.map(t => `${STATES[t.state]?.[0] || t.state}: ${t.task}`).join('. ');
+  before = { folder, states: Object.fromEntries(tasks.map(t => [t.id, t.state])) };
+}
+
+const STEPS = { choosing: 'Choosing a plan…', preparing: 'Getting ready…', working: 'Working…' };
+const ageText = (started) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(started)) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 function drawTask(t) {
-  const [label, tone] = t.stopping ? ['Stopping…', 'warn'] : STATES[t.state] || [t.state, ''];
+  const [label, tone] = t.stopping ? ['Stopping…', 'warn'] : t.state === 'running' ? [STEPS[t.step] || STATES.running[0], ''] : STATES[t.state] || [t.state, ''];
   const meta = [PLAN_NAMES[t.worker] || t.worker, t.model.replace(/^opencode-go\//, ''), t.write === null ? '' : t.write ? 'can edit files' : 'read only', t.seconds ? `${t.seconds} s` : '', when(t.started)];
   const button = el('button', { type: 'button', className: 'task', ariaExpanded: String(open.has(t.id)), onclick: () => toggle(t.id) },
     el('span', { className: 'title', textContent: t.task || `.delegate/${t.id}` }), el('span', { className: tone, textContent: label }),
     el('span', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }));
   button.dataset.focus = t.id;
-  const item = el('li', {}, button);
+  const line = el('div', { className: 'line' }, button);
+  if (t.state === 'running') {
+    const age = el('span', { textContent: ` · ${ageText(t.started)}` });
+    age.dataset.started = t.started;
+    button.lastChild.append(age);
+    if (t.canCancel) line.append(stopButton(t));
+  }
+  const item = el('li', {}, line);
   if (open.has(t.id)) item.append(drawDetail(t, open.get(t.id)));
   return item;
 }
 
+function stopButton(t) {
+  const stop = el('button', { type: 'button', textContent: t.stopping ? 'Stopping…' : 'Stop task', disabled: !!t.stopping, onclick: () => {
+    stop.disabled = true;
+    stop.textContent = 'Stopping…';
+    runFor(folder, async () => { try { await call('panel_cancel', { id: t.id }); } finally { stop.disabled = false; stop.textContent = 'Stop task'; await poll(); } });
+  } });
+  stop.dataset.focus = `stop-${t.id}`;
+  return stop;
+}
 const small = text => el('p', { className: 'note', textContent: text });
 function drawDetail(t, full) {
   const box = el('div', { className: 'detail' });
-  const part = (title, text, tone = '') => box.append(el('h3', { textContent: title, className: tone }), el('pre', { textContent: text, tabIndex: 0 }));
+  const part = (title, text, tone = '', ...extra) => box.append(el('div', { className: 'part' }, el('h3', { textContent: title, className: tone }), ...extra), el('pre', { textContent: text, tabIndex: 0, ariaLabel: title }));
   if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t.id))); return box; }
   if (t.state === 'unreadable') { box.append(small(`QuotaBridge cannot tell what this is, so it leaves it alone. If you do not need it, delete the folder .delegate/${t.id} in your project yourself.`)); return box; }
   if (!full) { box.append(small('Loading…')); return box; }
-  if (full.result) part('Answer', full.result.trim());
+  if (full.result) {
+    const copy = el('button', { type: 'button', textContent: 'Copy answer', onclick: () => copyText(full.result.trim()).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Copying is blocked here'; }).then(() => setTimeout(() => { copy.textContent = 'Copy answer'; }, 2000)) });
+    copy.dataset.focus = `copyAnswer-${t.id}`;
+    part('Answer', full.result.trim(), '', copy);
+  }
   if (full.references?.bad.length) part(`File references that do not exist (${full.references.bad.length} of ${full.references.checked})`, full.references.bad.join('\n'), 'bad');
   const facts = [
     full.references?.checked && !full.references.bad.length ? `All ${full.references.checked} file references exist; check the statements yourself.` : '',
@@ -300,20 +359,24 @@ function drawDetail(t, full) {
   ].filter(Boolean).join(' ');
   if (facts) box.append(el('p', { className: 'note', textContent: facts }));
   if (full.files) part('Changed files in Git (check them before you commit)', full.files);
-  if (full.error) part(t.state === 'done' ? 'Warning' : 'What went wrong', full.error, t.state === 'done' ? 'warn' : 'bad');
-  if (t.state === 'cancelled' && t.write) box.append(el('p', { className: 'note warn', textContent: 'It was stopped while it could edit files. Check "git diff" for half-finished changes.' }));
+  if (t.tried.length && t.state !== 'failed') part('These plans were tried first', t.tried.map(x => `${PLAN_NAMES[x.worker] || x.worker}: ${x.error}`).join('\n'));
+  if (full.error && !(t.state === 'running' && t.tried.length)) part(t.state === 'done' ? 'Warning' : 'What went wrong', full.error, t.state === 'done' ? 'warn' : 'bad');
+  if (['cancelled', 'stopped'].includes(t.state) && t.write) box.append(el('p', { className: 'note warn', textContent: 'It ended while it could edit files. Check "git diff" for half-finished changes.' }));
   part('Task', full.task.trim());
-  if (t.state === 'running' && t.canCancel) {
-    const stop = el('button', { type: 'button', textContent: t.stopping ? 'Stopping…' : 'Stop task', disabled: t.stopping, onclick: () => {
-      stop.disabled = true;
-      stop.textContent = 'Stopping…';
-      runFor(folder, async () => { try { await call('panel_cancel', { id: t.id }); } finally { stop.disabled = false; stop.textContent = 'Stop task'; await poll(); } });
-    } });
-    stop.dataset.focus = `stop-${t.id}`;
-    box.append(el('p', {}, stop));
+  if (t.state !== 'running') {
+    const again = ['failed', 'stopped', 'cancelled'].includes(t.state) && KINDS[t.kind] && !['review', 'log'].includes(t.kind);
+    box.append(el('div', { className: 'actions' }, ...(again ? [el('button', { type: 'button', textContent: 'Write it into the form again', onclick: () => useAgain(t.kind, full.task.trim()) })] : []), deleteButton(t.id)));
   }
-  if (t.state !== 'running') box.append(el('p', {}, deleteButton(t.id)));
   return box;
+}
+function useAgain(taskKind, text) {
+  return run(async () => {
+    if ($('task').value.trim() && $('task').value.trim() !== text) { $('task').focus(); throw new Error('You are already writing another task. Start or clear that one first.'); }
+    $('kind').value = taskKind;
+    $('task').value = text;
+    showKind();
+    $('task').focus();
+  });
 }
 
 /** Asks by changing its own text because an embedded page may not open a question window. */
@@ -508,7 +571,8 @@ async function loadQuota(refresh) {
   try { drawQuota(await call('panel_quota', { refresh })); } catch (e) {
     orders = {}; // unknown is not the same as empty
     showKind();
-    $('left').textContent = `Could not check what is left: ${e.message}. You can still start a task.`;
+    $('left').textContent = `Could not check what is left: ${e.message}. You can still start a task.${checked ? ` The numbers below are from ${checked}.` : ''}`;
+    if (!checked) $('plans').replaceChildren(small('Not known. Press Refresh to try again.'));
   } finally { $('refresh').disabled = false; }
 }
 function switchFolder(target) {
@@ -582,10 +646,18 @@ function showKind() {
   $('filesRow').hidden = !viaWeb() || ready();
   const order = orders[kind()];
   $('planNote').textContent = viaWeb() ? 'Uses the limits of the Gemini app, not those of Antigravity. Nothing is sent until you paste it.'
-    : $('worker').value === 'auto' && order?.length ? `Automatic tries: ${order.map(n => PLAN_NAMES[n]).join(', then ')}.` : '';
+    : $('worker').value === 'auto' && order?.length ? `Automatic tries ${order.map(n => PLAN_NAMES[n]).join(', then ')}. The task and the files it opens go to that provider.`
+      : $('worker').value !== 'auto' ? 'The task and the files it opens go to this provider. No other plan is tried.' : '';
   $('startButton').textContent = viaWeb() ? 'Prepare task' : k.edits ? 'Start and allow edits' : 'Start task';
   showTarget();
 }
+function clearMissing() {
+  if ($('formNote').className !== 'bad') return;
+  $('formNote').className = 'note';
+  $('formNote').textContent = '';
+  for (const id of ['task', 'log', 'files']) $(id).ariaInvalid = null;
+}
+for (const id of ['task', 'log', 'files', 'kind', 'worker']) $(id).addEventListener('input', clearMissing);
 $('kind').onchange = showKind;
 $('worker').onchange = showKind;
 askTwice($('clear'), async (project) => {
@@ -606,7 +678,7 @@ $('form').onsubmit = e => {
   const project = folder;
   const task = $('task').value.trim();
   const files = $('files').value.split(',').map(f => f.trim()).filter(Boolean);
-  const missing = (id, text) => { $('formNote').textContent = text; $(id).focus(); };
+  const missing = (id, text) => { $('formNote').textContent = text; $('formNote').className = 'bad'; $(id).ariaInvalid = 'true'; $(id).focus(); };
   if (kind() === 'log' && !$('log').value.trim()) return missing('log', 'Enter the log file first.');
   if (!task && !ready()) return missing('task', 'Write the task first.');
   if (viaWeb() && !ready() && !files.length) return missing('files', 'Enter at least one file or folder.');
@@ -615,6 +687,7 @@ $('form').onsubmit = e => {
     const web = viaWeb();
     const log = $('log').value.trim();
     starting = true;
+    clearMissing();
     showTarget();
     $('formNote').textContent = web ? 'Preparing…' : 'Starting…';
     try {
@@ -644,13 +717,14 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.4.1' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.5' }, appCapabilities: {}
     }, 20);
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });
   } catch (e) { return showProblem(`Antigravity did not accept the panel: ${e.message}`); }
   loadQuota(false);
   await poll();
+  setInterval(() => { if (!document.hidden) for (const age of document.querySelectorAll('[data-started]')) age.textContent = ` · ${ageText(age.dataset.started)}`; }, 1000);
   let ticks = 0;
   setInterval(() => {
     const busy = last?.watching || last?.tasks.some(t => t.state === 'running');

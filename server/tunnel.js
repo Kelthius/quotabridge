@@ -31,7 +31,7 @@ function friendlyCloudflareMessage(raw, { exitedAfterReady = false, launchError 
   if (launchError) return "Couldn't start cloudflared — check Console.";
   if (/cloudflared (download|SHA-256|extract|binary)/i.test(s)) return 'Failed to download cloudflared — check Console.';
   if (/\b429\b|too many requests|rate.?limit/i.test(s)) return 'Cloudflare rate-limited — wait a minute or switch to Tailscale.';
-  if (/connection refused/i.test(s) && /127\.0\.0\.1|localhost|origin/i.test(s)) return 'Local server not responding — try Quick Restart.';
+  if (/connection refused/i.test(s) && /127\.0\.0\.1|localhost|origin/i.test(s)) return 'Local server not responding — press "Restart".';
   if (/quic|failed to dial.*udp|\budp\b|datagram manager error|unreachable network/i.test(s)) return 'Cloudflare QUIC/UDP blocked by network/VPN — try HTTP/2 protocol or Tailscale.';
   if (/serve tunnel error/i.test(s)) return 'Cloudflare tunnel error (QUIC/network) — try HTTP/2 protocol or Reconnect.';
   if (/no such host|network is unreachable|i\/o timeout|dial tcp|no route to host/i.test(s)) return "Can't reach Cloudflare — check internet or firewall.";
@@ -481,7 +481,7 @@ function createTunnelManager({
             }
           } else {
             if (/connection refused/i.test(line) && /127\.0\.0\.1|localhost|origin/i.test(line)) {
-              setTunnelStatus('Local server not responding — try Quick Restart.', 'error');
+              setTunnelStatus('Local server not responding — press "Restart".', 'error');
             } else if (isCloudflareQuicUdpError(line)) {
               setTunnelStatus('Cloudflare QUIC/UDP unreachable — reconnecting (try HTTP/2 protocol or Reconnect if persistent).', 'warn');
             } else if (/unregistered|connection reset|context canceled|EOF|broken pipe|retrying|failed to serve quic/i.test(line)) {

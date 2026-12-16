@@ -25,7 +25,7 @@ Do it yourself when the task takes one or two file reads, depends on this conver
 3. For two common cases there is no brief to write: `delegate_review` reviews the uncommitted changes, and `delegate_log` explains a long log file. Both only read.
 4. If the task is still running, call `delegate_result` with its id until it is finished.
 
-`delegate_web` takes a `task` and the `files` or folders to include. Then tell the user to open the QuotaBridge panel, press **Copy task**, paste it into Gemini, and paste the answer back. When they say it is done, call `delegate_result` with the id. Never open Gemini web and send the task yourself: automating the site can cost the user their account.
+`delegate_web` takes a `task` and the `files` or folders to include. Then tell the user to open the QuotaBridge panel, press **Copy and open Gemini**, paste it there, and press the copy button under Gemini's answer. The panel then picks the answer up. When they say it is done, call `delegate_result` with the id. Never open Gemini web and send the task yourself: automating the site can cost the user their account.
 
 If these tools are missing, tell the user to check that the QuotaBridge plugin is enabled. Do not replace it with your own commands.
 

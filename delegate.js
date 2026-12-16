@@ -15,7 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { git, killTree, STOP_WAIT_MS } = require('./safe-run');
 const { reviewTask, logTask, webPack, checkReferences, hasSecretFiles } = require('./tasks');
 const { KINDS, ORDER, chooseModel } = require('./routes');
@@ -295,10 +295,11 @@ async function openCodeAccounts() {
   return { go: /^OpenCode Go\b/m.test(stdout), ultra: /^Google AI Ultra\b/im.test(stdout) };
 }
 
+const ULTRA_TRIAL_END = Date.UTC(2027, 0, 10);
 function ultraState(accounts) {
   if (!accounts.ultra) return { ready: false, note: 'Off. Only for AI Ultra members: run "node quotabridge.js setup"' };
   if (!readSettings().ultra) return { ready: false, note: 'Connected but not turned on. Run "node quotabridge.js setup"' };
-  return { ready: true, note: 'On. What is left: type /usage in OpenCode' };
+  return { ready: true, note: `On. What is left: type /usage in OpenCode${Date.now() > ULTRA_TRIAL_END ? '. Google planned this trial until 9 January 2027, so it may have ended' : ''}` };
 }
 
 /** Workers that need more than an installed app: are they ready, and what to say about them. */
@@ -423,6 +424,8 @@ function readTask(dir, id, full = false) {
   const text = read('task.md');
   return {
     id, state, write: typeof status.write === 'boolean' ? status.write : null, // null: not recorded
+    kind: String(status.kind || ''), step: state === 'running' ? String(status.step || '') : '',
+    tried: Array.isArray(status.tried) ? status.tried.map(x => ({ worker: String(x?.worker || ''), error: String(x?.error || '') })) : [],
     worker: String(status.worker || ''), model: String(status.model || ''), error: String(status.error || ''), files: String(status.files || ''),
     started: String((ours && status.started) || id.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3T$4:$5:$6Z')), seconds: Number(status.seconds) || 0,
     tokens: status.tokens || null, references: status.references || null,
@@ -561,6 +564,7 @@ const countTokens = (fresh, output, cached) => {
 
 /** Runs one worker. Resolves to { ok, text, error, model }. */
 async function runWorker(name, task, { write, model, timeoutMs, kind }) {
+  const working = () => saveStatus(task, { model: model || '', step: 'working' });
   const bin = findBin(WORKERS[name].bin);
   if (!bin) return { ok: false, text: '', error: `"${WORKERS[name].bin}" is not installed` };
   const opts = { cwd: task.dir, timeoutMs };
@@ -577,6 +581,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
       fs.writeFileSync(path.join(task.dir, task.rel, 'brief.md'), prompt);
       prompt = `Read ${task.rel}/brief.md completely and follow it.`;
     }
+    working();
     res = await runProcess(bin, ['--mode', write ? 'accept-edits' : 'plan', '--output-format', 'json', '--model', model, '-p', prompt], opts);
     const json = parseJson(res.stdout);
     text = json?.response || '';
@@ -586,6 +591,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     // Only raised when the model is ours to choose; otherwise your own Codex settings count.
     const deep = !model && kind === 'think';
     model = model || pickCodexModel(kind);
+    working();
     res = await runProcess(bin, [
       'exec', '--sandbox', write ? 'workspace-write' : 'read-only', '--skip-git-repo-check', '--color', 'never', '--json',
       ...(model ? ['--model', model] : []), ...(deep ? ['-c', 'model_reasoning_effort=high'] : []), '--output-last-message', `${task.rel}/codex.md`, '-'
@@ -600,6 +606,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     const studio = name === 'aistudio' ? aiStudioState() : name === 'ultra' ? ultraState(await openCodeAccounts()) : null;
     if (studio && !studio.ready) return { ok: false, text: '', error: studio.note };
     try { await needOpenCode2(bin); model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
+    working();
     // Started without the shared background service, which would not see these settings.
     res = await runProcess(bin, ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'quotabridge', '--model', model],
       { ...opts, input: task.brief, env: { ...openCodeEnv(write, !hasSecretFiles(task.dir)), ...providerEnv(name) }, giveUp: tooBusy, keep: /"(text|step_finish|error)"/ });
@@ -611,6 +618,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     const problem = events.findLast(e => e.type === 'error');
     if (problem) failed = String(problem.error?.message || 'failed').slice(0, 400);
   } else {
+    working();
     res = await runProcess(bin, [
       '-p', '--output-format', 'json', ...(model ? ['--model', model] : []),
       ...(write ? ['--permission-mode', 'acceptEdits'] : ['--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell'])
@@ -621,10 +629,10 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     tokens = countTokens(u?.input_tokens + (u?.cache_creation_input_tokens || 0), u?.output_tokens, u?.cache_read_input_tokens);
     if (!json || json.is_error) failed = text || 'no readable answer';
   }
-  if (res.timedOut) failed = 'timed out';
+  if (res.timedOut) failed = `no answer within ${Math.round(timeoutMs / 6000) / 10} minutes`;
   else if (res.gaveUp) failed = res.gaveUp;
-  else if (!failed && res.code !== 0) failed = `exit code ${res.code}`;
-  else if (!failed && !text.trim()) failed = 'empty answer';
+  else if (!failed && res.code !== 0) failed = `the app stopped with an error, exit code ${res.code}`;
+  else if (!failed && !text.trim()) failed = 'the answer was empty';
   if (res.stuck) failed += `, and it could not be stopped. Process ${res.stuck} may still be working`;
   const detail = res.stderr.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400);
   return { ok: !failed, text, model, tokens, stuck: res.stuck, error: failed ? `${failed}${detail ? ` (${detail})` : ''}` : '' };
@@ -728,6 +736,7 @@ async function runTask(opts) {
 async function runWorkers(task, opts) {
   const { text, dir, write } = opts;
   task.brief = buildBrief(text, write);
+  saveStatus(task, { step: 'choosing' });
   if (write) lockForWriting(dir);
   const before = treeState(dir);
   const stamps = write ? fileStamps(dir) : null;
@@ -738,10 +747,11 @@ async function runWorkers(task, opts) {
   if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
   const errors = [];
+  const tried = []; // plans that could not do it, kept also when a later one could
   for (const name of candidates) {
     const started = Date.now();
     console.error(`Task ${task.id}: asking ${name} (${write ? 'may edit files' : 'read-only'})…`);
-    saveStatus(task, { worker: name });
+    saveStatus(task, { worker: name, model: '', step: 'preparing' });
     const res = await runWorker(name, task, opts);
     const after = treeState(dir);
     const changed = !!before && before.print !== after?.print;
@@ -764,12 +774,13 @@ async function runWorkers(task, opts) {
     }
     console.error(`${name} failed: ${res.error}`);
     errors.push(`${name}: ${res.error}`);
+    tried.push({ worker: name, error: res.error });
     // A half-finished edit must be looked at, not continued by a second agent.
     const reason = res.stuck ? 'It may still be working'
       : changed ? 'Files changed before it failed' : write ? unsure(stamps, stamps.problem ? stamps : fileStamps(dir)) : '';
     if (res.stuck && write) keepLock(dir, res.stuck);
     if (reason) errors.push(`${reason}, so no other worker was tried`);
-    saveStatus(task, { ...summary, error: errors.join('\n') });
+    saveStatus(task, { ...summary, tried, error: errors.join('\n') });
     if (reason) {
       console.error(`${reason}, so no other worker was tried${summary.files ? `:\n${summary.files}` : ''}`);
       break;
@@ -841,7 +852,7 @@ function install(app) {
   if (app === 'antigravity') {
     const dir = installAntigravityPlugin();
     if (ours) fs.rmSync(path.dirname(file), { recursive: true }); // replaced by the skill inside the plugin
-    console.log(`Installed ${dir}\nRestart Antigravity. In the desktop app, open Plugins > QuotaBridge, or type "/delegate …" in a chat.`);
+    console.log(`Installed version ${pluginVersions().installed} in ${dir}\nRestart Antigravity. In the desktop app, open Plugins > QuotaBridge, or type "/delegate …" in a chat.`);
     return;
   }
   if (existing && !ours) throw new Error(`${file} already exists and is not ours. Nothing was changed`);
@@ -855,15 +866,29 @@ function install(app) {
 
 /** Copies a self-contained plugin, so it keeps working when this repository moves. */
 function installAntigravityPlugin() {
-  const dir = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'quotabridge');
+  const dir = pluginDir();
   const source = path.join(__dirname, 'antigravity');
   const manifest = readJsonFile(path.join(source, 'plugin.json'));
   if (fs.existsSync(dir) && readJsonFile(path.join(dir, 'plugin.json'))?.repository !== manifest.repository) {
     throw new Error(`${dir} already exists and is not ours. Nothing was changed`);
   }
-  fs.cpSync(source, dir, { recursive: true });
-  for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+  try {
+    fs.cpSync(source, dir, { recursive: true });
+    for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+    checkPlugin(dir, manifest.version);
+  } catch (e) { throw new Error(`The plugin was not installed completely (${e.message}). Close Antigravity and run this again`); }
   return dir;
+}
+
+const pluginDir = () => path.join(os.homedir(), '.gemini', 'config', 'plugins', 'quotabridge');
+const pluginVersions = () => ({ installed: readJsonFile(path.join(pluginDir(), 'plugin.json'))?.version || '', here: readJsonFile(path.join(__dirname, 'antigravity', 'plugin.json'))?.version || '' });
+
+/** Starts the copy once, the way Antigravity does, so a missing or old file shows now and not later. */
+function checkPlugin(dir, version) {
+  for (const file of ['panel.html', 'mcp_config.json', 'skills/delegate/SKILL.md']) if (!fs.existsSync(path.join(dir, file))) throw new Error(`${file} is missing`);
+  const { stdout, stderr } = spawnSync(process.execPath, [path.join(dir, 'server.js')], { cwd: dir, encoding: 'utf8', timeout: 20000, windowsHide: true, input: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' });
+  const answer = parseJson((stdout || '').split('\n')[0])?.result?.serverInfo?.version;
+  if (answer !== version) throw new Error(answer ? `it reports version ${answer} instead of ${version}` : `it does not start: ${(/^\w*Error.*$/m.exec(stderr)?.[0] || stderr || 'no answer').trim().slice(0, 300)}`);
 }
 
 function parseArgs(argv) {
@@ -972,6 +997,6 @@ function start(argv) {
 }
 
 module.exports = {
-  UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
+  UsageError, WORKERS, start, pluginVersions, ULTRA_TRIAL_END, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
   createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, deleteTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

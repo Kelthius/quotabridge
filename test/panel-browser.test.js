@@ -32,7 +32,8 @@ function startAndRead(cmd, args, options, pattern) {
   return { child, found };
 }
 
-async function openPanel(t) {
+/** A temporary folder, and programs that are stopped before it is deleted. */
+function workshop(t) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ALongFolderNameThatDoesNotFitInANarrowWindow')));
   const closers = [];
   t.after(async () => {
@@ -40,23 +41,11 @@ async function openPanel(t) {
     try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} // the browser may still hold a file
   });
   const closing = child => closers.push(() => new Promise((done) => { if (child.exitCode !== null) return done(); child.once('exit', done); child.kill(); }));
-  const dirs = {};
-  for (const name of ['bin', 'home', 'A', 'B', 'x/Shop', 'y/Shop']) fs.mkdirSync(dirs[name] = path.join(root, name), { recursive: true });
-  // The fake worker writes down where it ran.
-  const js = path.join(dirs.bin, 'codex-fake.js');
-  fs.writeFileSync(js, `const fs = require('fs'); const a = process.argv; fs.readFileSync(0); fs.appendFileSync('ran.txt', 'x');
-fs.writeFileSync(a[a.indexOf('--output-last-message') + 1], 'The answer');`);
-  fs.writeFileSync(path.join(dirs.bin, 'codex.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
-  fs.writeFileSync(path.join(dirs.bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
-  const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, LOCALAPPDATA: dirs.home, APPDATA: dirs.home };
-  for (const name of ['QUOTABRIDGE_DELEGATED', 'QUOTABRIDGE_HOME', 'OPENCODE_API_KEY', 'GEMINI_API_KEY']) delete env[name];
-  const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
-  env[pathKey] = [dirs.bin, process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'].join(path.delimiter);
+  return { root, closers, closing };
+}
 
-  const panel = startAndRead(process.execPath, [path.join(ROOT, 'quotabridge.js'), 'panel', dirs.A, '--no-open'], { cwd: root, env }, /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}/);
-  closing(panel.child);
-  const url = await panel.found;
-  assert.ok(url, 'the panel started');
+/** A new page in the installed browser, driven over its debugging connection. */
+async function openPage(root, closers, closing) {
   const chrome = startAndRead(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(root, 'profile')}`, '--no-first-run', '--disable-features=IsolateSandboxedIframes', 'about:blank'], {}, /ws:\/\/127\.0\.0\.1:\d+\/\S+/);
   closing(chrome.child);
   const address = await chrome.found;
@@ -78,6 +67,31 @@ fs.writeFileSync(a[a.indexOf('--output-last-message') + 1], 'The answer');`);
   const cdp = (method, params = {}) => new Promise((resolve) => { waiting.set(++id, resolve); ws.send(JSON.stringify({ id, method, params })); });
   await cdp('Page.enable');
   await cdp('Runtime.enable');
+  return { cdp, contexts, problems };
+}
+
+async function openPanel(t) {
+  const { root, closers, closing } = workshop(t);
+  const dirs = {};
+  for (const name of ['bin', 'home', 'A', 'B', 'x/Shop', 'y/Shop']) fs.mkdirSync(dirs[name] = path.join(root, name), { recursive: true });
+  // The fake worker writes down where it ran.
+  const js = path.join(dirs.bin, 'codex-fake.js');
+  fs.writeFileSync(js, `const fs = require('fs'); const a = process.argv; fs.readFileSync(0); fs.appendFileSync('ran.txt', 'x');
+fs.writeFileSync(a[a.indexOf('--output-last-message') + 1], 'The answer');`);
+  fs.writeFileSync(path.join(dirs.bin, 'codex.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
+  fs.writeFileSync(path.join(dirs.bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
+  const env = { ...process.env, HOME: dirs.home, USERPROFILE: dirs.home, LOCALAPPDATA: dirs.home, APPDATA: dirs.home };
+  for (const name of ['QUOTABRIDGE_DELEGATED', 'QUOTABRIDGE_HOME', 'OPENCODE_API_KEY', 'GEMINI_API_KEY']) delete env[name];
+  const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
+  env[pathKey] = [dirs.bin, process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'].join(path.delimiter);
+
+  const panel = startAndRead(process.execPath, [path.join(ROOT, 'quotabridge.js'), 'panel', dirs.A, '--no-open'], { cwd: root, env }, /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}/);
+  closing(panel.child);
+  const url = await panel.found;
+  assert.ok(url, 'the panel started');
+  const page = await openPage(root, closers, closing);
+  if (!page) return null;
+  const { cdp, contexts, problems } = page;
   // window.slow = { text, ms }: answers to requests that contain the text come late.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (window === top) { const real = fetch; window.slow = { text: 'panel_state', ms: 1500 };
 window.fetch = async (u, o) => { const s = window.slow; const r = await real(u, o); if (s && o.body.includes(s.text)) await new Promise(x => setTimeout(x, s.ms)); return r; }; }` });
@@ -107,6 +121,8 @@ window.fetch = async (u, o) => { const s = window.slow; const r = await real(u, 
   };
   return {
     ...dirs, inPanel, until, problems,
+    /** A real mouse click: without one, the browser lets no embedded page move the focus. */
+    touch: async () => { for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: 3, y: 300, button: 'left', clickCount: 1 }); },
     width: w => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }),
     slow: (text, ms) => evaluate('top')(`window.slow = ${text ? JSON.stringify({ text, ms }) : 'null'}`),
     set: (field, value) => inPanel(`const f = $(${JSON.stringify(field)}); f.value = ${JSON.stringify(value)}; f.dispatchEvent(new Event('change'));`),
@@ -376,4 +392,96 @@ test('Start is off only when it is certain that no plan can do it', { skip }, as
   assert.equal(await ready({ ...some, search: [] }), false);
   await inPanel(`const real = call; call = async () => { throw new Error('offline'); }; return loadQuota(true).then(() => { call = real; })`);
   assert.deepEqual(await inPanel(`return [$('startButton').disabled, /offline/.test($('left').textContent)]`), [false, true], 'unknown is not empty');
+});
+
+test('progress, earlier tries, and copying an answer', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until, set, click } = p;
+  await p.slow('');
+  await until(`!$('startButton').disabled && $('worker').options.length > 3`, 'ready');
+  const task = (over) => ({ id: '20260101000000-0001', state: 'running', step: 'choosing', worker: '', model: '', kind: 'think', write: false, error: '', files: '', started: new Date(Date.now() - 65000).toISOString(), seconds: 0, tokens: null, references: null, tried: [], task: 'why?', canCancel: true, stopping: false, ...over });
+  const draw = list => inPanel(`drawState({ ...last, folder, tasks: ${JSON.stringify(list)} }); return [...document.querySelectorAll('#tasks > li')].map(li => li.innerText.replace(/\\s+/g, ' '))`);
+  const old = task({ id: '20260101000000-0002', state: 'done', canCancel: false });
+  let rows = await draw([old, task()]);
+  assert.match(rows[0], /^why\? Choosing a plan… read only .* 1 min [5-9] s Stop task$/, 'what is under way comes first, with Stop in reach');
+  assert.match((await draw([task({ step: 'preparing', worker: 'codex' })]))[0], /Getting ready….*Codex/);
+  assert.match((await draw([task({ step: 'working', worker: 'codex', model: 'gpt-x' })]))[0], /Working….*Codex · gpt-x/);
+  const stopping = await draw([task({ stopping: true })]);
+  assert.match(stopping[0], /Stopping….*Stopping…$/);
+  await draw([task({ state: 'failed', canCancel: false })]);
+  assert.equal(await inPanel(`return $('news').textContent`), 'Failed: why?', 'told to screen readers once');
+
+  // "opencode" is not installed here, so a named one fails; the words go back into the form.
+  await set('kind', 'think');
+  await set('worker', 'codex');
+  await set('task', 'real one');
+  await click('startButton');
+  await until(`document.querySelector('#tasks .ok')`, 'done');
+  await inPanel(`window.copied = ''; document.execCommand = () => { window.copied = document.querySelector('textarea[style*=fixed]').value; return true; };
+[...document.querySelectorAll('button')].find(b => b.textContent === 'Copy answer').click()`);
+  assert.equal(await inPanel('return window.copied'), 'The answer');
+  await inPanel(`useAgain('edit', 'once more')`);
+  assert.deepEqual(await inPanel(`return [$('task').value, $('kind').value]`), ['once more', 'edit']);
+  await inPanel(`useAgain('search', 'another')`);
+  assert.equal(await inPanel(`return $('task').value`), 'once more', 'never over something you are writing');
+
+  // A missing entry is marked on its field, until you type.
+  await p.touch();
+  await set('task', '');
+  await click('startButton');
+  assert.deepEqual(await inPanel(`return [document.activeElement.id, $('task').ariaInvalid, $('formNote').className]`), ['task', 'true', 'bad']);
+  await inPanel(`$('task').dispatchEvent(new Event('input'))`);
+  assert.deepEqual(await inPanel(`return [$('task').ariaInvalid, $('formNote').textContent]`), [null, '']);
+
+  // Quota in words: which limit, odd dates, and used up plans.
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const texts = await inPanel(`return ['2026-01-01T03:00:00Z', '2026-01-01T00:20:00Z', '2026-01-04T00:00:00Z', '2025-12-31T00:00:00Z', 'soon', null].map(d => resetText(d, ${now}).split(' (')[0])`);
+  assert.deepEqual(texts, ['Resets in 3 hours', 'Resets in 20 minutes', 'Resets in 3 days', 'The reset time has passed. Press Refresh', '', '']);
+  const limits = [{ window: 'weekly', left: 0.31, resets: null }, { window: '5h', left: 0.004, resets: 'x' }];
+  await inPanel(`drawQuota(${JSON.stringify({ workers: [{ name: 'gemini', installed: true, note: '', limits }], orders: { search: [] } })})`);
+  assert.match(await inPanel(`return $('left').textContent`), /^Antigravity: Gemini: 31% left this week, under 1% left for 5 hours/);
+  assert.match(await inPanel(`return $('plans').textContent`), /Automatic leaves it out for now/);
+  assert.equal(p.tasks(A), 1);
+  assert.deepEqual(p.problems, []);
+});
+
+test('the dashboard says who can reach it, and its windows work with the keyboard', { skip }, async (t) => {
+  const { root, closers, closing } = workshop(t);
+  const project = path.join(root, 'project');
+  fs.mkdirSync(project);
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, QUOTABRIDGE_HOME: path.join(root, 'home'), QUOTABRIDGE_TUNNEL: 'none', QUOTABRIDGE_TOKEN: 'test-token-for-the-dashboard-123456' };
+  const server = startAndRead(process.execPath, [path.join(ROOT, 'server', 'index.js'), project, '--port', String(port), '--no-tunnel', '--confirm-writes'], { cwd: root, env }, new RegExp(`127\\.0\\.0\\.1:${port}`));
+  closing(server.child);
+  assert.ok(await server.found, 'the server started');
+  const page = await openPage(root, closers, closing);
+  if (!page) return t.skip('the browser did not start');
+  const { cdp, problems } = page;
+  await cdp('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  const run = async (code) => { const r = await cdp('Runtime.evaluate', { expression: `(() => { ${code} })()`, returnByValue: true }); return r?.result?.value; };
+  const until = async (condition) => { for (let i = 0; i < 100; i++) { if (await run(`return !!(${condition})`)) return; await sleep(100); } assert.fail(`${condition}. Shown: ${await run('return location.href + document.body.innerText.slice(0, 400)')} ${problems}`); };
+  const key = async (name, shift = false) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { Tab: 9, Escape: 27, Enter: 13 }[name], modifiers: shift ? 8 : 0, ...(name === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); };
+  await until(`/ONLY THIS COMPUTER · ASKS BEFORE CHANGES/.test(document.getElementById('statusLine')?.textContent)`);
+  assert.equal(await run(`return document.getElementById('reachPill').textContent`), 'Only this computer');
+  assert.deepEqual(await run(`return ['cloudflare', 'funnel'].map(m => [reachOf({ tunnelMode: m }).badge, reachOf({ tunnelMode: m, mcpBaseUrl: 'https://x/mcp' }).badge])`), Array(2).fill(['NO PUBLIC ADDRESS YET', 'PUBLIC ADDRESS']));
+  await run(`closeIntro()`);
+  await sleep(100);
+
+  await run(`document.getElementById('toolsCell').focus()`);
+  await key('Enter');
+  await until(`document.activeElement.id === 'toolDrawer'`);
+  assert.deepEqual(await run(`const d = document.getElementById('toolDrawer'); return [d.getAttribute('role'), document.getElementById(d.getAttribute('aria-labelledby')).textContent, d.inert, document.getElementById('securityDrawer').inert]`), ['dialog', 'Registered Tools', false, true]);
+  await key('Tab', true);
+  for (let i = 0; i < 5; i++) { assert.equal(await run(`return document.getElementById('toolDrawer').contains(document.activeElement)`), true, 'Tab stays inside'); await key('Tab'); }
+  await key('Escape');
+  await until(`document.activeElement.id === 'toolsCell'`);
+
+  // A question never has the focus on its Yes button.
+  await run(`document.getElementById('toolApprovalOverlay').style.display = 'flex'`);
+  await until(`document.activeElement.id === 'toolApprovalOverlay'`);
+  await run(`window.decided = 0; decideToolApproval = () => { window.decided++; }`);
+  await key('Enter');
+  assert.equal(await run(`return window.decided`), 0);
+  assert.deepEqual(problems, []);
 });

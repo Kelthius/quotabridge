@@ -67,13 +67,13 @@
       <div class="card-header">
         <div class="card-title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-          Direct MCP Tunnel Endpoint
+          Address for Your Web AI <span class="pill" id="reachPill" role="status"></span>
         </div>
         <span style="font-size: 11px; color: var(--muted);" id="stUptime">⏱ Uptime: --</span>
       </div>
 
       <div class="input-row">
-        <input type="text" class="input-text" id="mcpUrl" readonly value="(establishing tunnel...)">
+        <input type="text" class="input-text" aria-label="Address for your web AI" id="mcpUrl" readonly value="(establishing tunnel...)">
         <button class="btn btn-primary" id="copyLinkBtn" onclick="copyEl('mcpUrl', this)" title="Copy the active endpoint link shown in the field">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           Copy Link
@@ -90,7 +90,7 @@
       </div>
 
       <div style="display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;">
-        <span style="font-size:12px; color:var(--muted);">Tunnel:</span>
+        <span style="font-size:12px; color:var(--muted);">Public address through:</span>
         <div class="tun-group">
           <button id="tunCloudflare" class="tun-btn" onclick="setTunnel('cloudflare')">Cloudflare</button>
           <button id="tunFunnel" class="tun-btn" onclick="setTunnel('funnel')">Tailscale · persistent link</button>
@@ -101,8 +101,8 @@
 
       <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
         <span style="font-size:12px; color:var(--muted);">Server:</span>
-        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" title="Keep this link. Clear sessions, call history and jobs, then reload.">Quick Restart</button>
-        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" title="Reload code from disk. The tunnel URL will change.">Full Restart</button>
+        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" title="Keep this link. Clear sessions, call history and jobs, then reload.">Restart</button>
+        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" title="Reload code from disk. The tunnel URL will change.">Restart completely</button>
         <span id="restartMsg" style="font-size:12px; color:var(--muted);"></span>
       </div>
 
@@ -147,7 +147,7 @@
       </div>
 
       <div class="input-row">
-        <input type="text" class="input-text" id="projectPath" placeholder="C:\path\to\project" onkeydown="if(event.key==='Enter') setProject()">
+        <input type="text" class="input-text" aria-label="Project folder" id="projectPath" placeholder="C:\path\to\project" onkeydown="if(event.key==='Enter') setProject()">
         <button class="btn" id="pickBtn" onclick="pickFolder(this)">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
           Browse
@@ -172,28 +172,28 @@
         <div class="toggle-item" data-tip="The AI can read and search files but cannot write, edit, delete, or run shell/preset commands. Good for code review and Q&A sessions.">
           <div class="toggle-meta">
             <div class="t-title">Read-Only Mode <span class="pill info profile-override-pill" id="readOnlyProfileOverrideBadge" style="display:none;"></span></div>
-            <div class="t-desc">Prohibits all file writes, deletions, and command execution</div>
+            <div class="t-desc">The AI can read and search, but change nothing and run nothing</div>
           </div>
           <label class="switch">
-            <input type="checkbox" id="togReadOnly" onchange="saveSetting('readOnly', this.checked)">
+            <input type="checkbox" aria-label="Read-only mode" id="togReadOnly" onchange="saveSetting('readOnly', this.checked)">
             <span class="slider"></span>
           </label>
         </div>
 
         <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; QuotaBridge only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
           <div class="toggle-meta">
-            <div class="t-title">Disable Shell Execution <span class="pill info profile-override-pill" id="shellProfileOverrideBadge" style="display:none;"></span></div>
-            <div class="t-desc">Shell is OFF by default. Models reason and search on their own cloud VMs — QuotaBridge only syncs files. Turn shell on only when the model needs to run tests or a build on this machine.</div>
+            <div class="t-title">Block Free Shell Commands <span class="pill info profile-override-pill" id="shellProfileOverrideBadge" style="display:none;"></span></div>
+            <div class="t-desc">On by default. The AI then cannot type its own commands. Commands you allowed yourself (presets, profiles) can still run. Turn this off only for tests or builds you watch.</div>
           </div>
           <label class="switch" id="disableShellSwitch">
-            <input type="checkbox" id="togDisableShell" onchange="toggleDisableShell(this.checked)">
+            <input type="checkbox" aria-label="Block free shell commands" id="togDisableShell" onchange="toggleDisableShell(this.checked)">
             <span class="slider"></span>
           </label>
         </div>
 
         <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.quotabridge/config.json.">
           <div class="toggle-meta">
-            <div class="t-title">Allowlisted Presets (<code>run_preset</code>)</div>
+            <div class="t-title">Commands You Allowed (<code>run_preset</code>)</div>
             <div class="t-desc" id="presetsSummary">0 configured · runs allowlisted commands without a shell</div>
           </div>
           <button type="button" class="btn" style="padding:6px 11px;font-size:11.5px;flex-shrink:0;margin-left:14px;" onclick="openPresetsDrawer()">Manage Presets</button>
@@ -205,18 +205,18 @@
             <div class="t-desc">Blocks access to <code>.env</code>, private keys (<code>.pem</code>/<code>.key</code>), and credential files</div>
           </div>
           <label class="switch">
-            <input type="checkbox" id="togProtectSecrets" onchange="toggleProtectSecrets(this.checked)">
+            <input type="checkbox" aria-label="Protect secrets" id="togProtectSecrets" onchange="toggleProtectSecrets(this.checked)">
             <span class="slider"></span>
           </label>
         </div>
 
         <div class="toggle-item" data-tip="Removes the folder jail: the AI can reach the whole filesystem instead of just the project folder. Only for isolated VMs or a VPS. Dangerous on your main machine.">
           <div class="toggle-meta">
-            <div class="t-title" style="color: var(--err);">⚠ Disable Folder Jail</div>
-            <div class="t-desc">Allows AI to access the entire filesystem instead of just the project folder. <strong>Dangerous.</strong></div>
+            <div class="t-title" style="color: var(--err);">⚠ Allow Access Outside the Project</div>
+            <div class="t-desc">Turns the folder jail off: the AI can reach every file on this computer. <strong>Dangerous.</strong></div>
           </div>
           <label class="switch danger">
-            <input type="checkbox" id="togSkipJail" onchange="toggleJail(this.checked)">
+            <input type="checkbox" aria-label="Allow access outside the project" id="togSkipJail" onchange="toggleJail(this.checked)">
             <span class="slider"></span>
           </label>
         </div>
@@ -239,7 +239,7 @@
       </div>
 
       <div class="telemetry-row">
-        <div class="telemetry-col telemetry-clickable" id="callsCell" title="Jump to Recent Tool Calls" onclick="scrollToCard('callsCard')">
+        <div class="telemetry-col telemetry-clickable" id="callsCell" role="button" tabindex="0" title="Jump to Recent Tool Calls" onclick="scrollToCard('callsCard')">
           <div class="telemetry-val" id="stCalls">0</div>
           <div class="telemetry-lbl">Total Calls</div>
         </div>
@@ -247,11 +247,11 @@
           <div class="telemetry-val" id="stErrors">0</div>
           <div class="telemetry-lbl">Errors Encountered</div>
         </div>
-        <div class="telemetry-col telemetry-clickable" id="sessionsCell" title="Jump to Active Sessions" onclick="scrollToCard('sessionsCard')">
+        <div class="telemetry-col telemetry-clickable" id="sessionsCell" role="button" tabindex="0" title="Jump to Active Sessions" onclick="scrollToCard('sessionsCard')">
           <div class="telemetry-val" id="stSessions">0</div>
           <div class="telemetry-lbl">Active Sessions</div>
         </div>
-        <div class="telemetry-col telemetry-clickable" id="toolsCell" title="View registered tools" onclick="openToolList()">
+        <div class="telemetry-col telemetry-clickable" id="toolsCell" role="button" tabindex="0" title="View registered tools" onclick="openToolList()">
           <div class="telemetry-val" id="stTools">—</div>
           <div class="telemetry-lbl">Registered Tools</div>
         </div>
@@ -263,7 +263,7 @@
       <div class="card-header calls-card-header">
         <div class="card-title">Recent Tool Calls <span class="muted mono" id="callsCount">(0)</span></div>
         <div class="calls-toolbar">
-          <input type="search" id="callsSearch" class="calls-search" placeholder="Filter by file, tool, or error…" oninput="setCallsSearch(this.value)">
+          <input type="search" aria-label="Filter tool calls" id="callsSearch" class="calls-search" placeholder="Filter by file, tool, or error…" oninput="setCallsSearch(this.value)">
           <div class="calls-filters" id="callsFilters">
             <button type="button" class="term-filter active" data-call-filter="all" onclick="setCallsFilter('all')">All</button>
             <button type="button" class="term-filter" data-call-filter="writes" onclick="setCallsFilter('writes')">Writes</button>
@@ -401,7 +401,7 @@
     <button class="btn" type="button" onclick="closeToolList()">Close</button>
   </div>
   <div class="tool-drawer-controls">
-    <input type="search" id="toolSearchInput" class="calls-search tool-drawer-search" placeholder="Filter tools by name, category, or description…" oninput="setToolDrawerSearch(this.value)">
+    <input type="search" aria-label="Filter tools" id="toolSearchInput" class="calls-search tool-drawer-search" placeholder="Filter tools by name, category, or description…" oninput="setToolDrawerSearch(this.value)">
     <label class="check-pill" style="font-size:11px;flex-shrink:0;" title="Hide tools blocked by the active profile or hidden by current dashboard policies">
       <input type="checkbox" id="toolHideLockedCb" onchange="setToolDrawerHideLocked(this.checked)">
       <span>Hide Blocked / Hidden</span>

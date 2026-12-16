@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const core = require('./delegate');
+const { gitFile } = require('./safe-run');
 
 const IS_WIN = process.platform === 'win32';
 const APPS = [
@@ -20,16 +21,17 @@ const APPS = [
 
 const ask = (bin, args, timeoutMs = 45000) => core.runProcess(bin, args, { cwd: os.homedir(), timeoutMs });
 
-/** 'ready', 'signed out', or 'missing'. */
+/** 'ready', 'signed out', 'old', 'missing', or 'unknown' when the app gave no answer. */
 async function appState({ bin: name }) {
   const bin = core.findBin(name);
   if (!bin) return 'missing';
-  let ok;
-  if (name === 'agy') ok = /"groups"/.test((await ask(bin, ['usage', '--json'])).stdout);
-  else if (name === 'codex') ok = (await ask(bin, ['login', 'status'])).code === 0;
-  else if (name === 'claude') ok = /"loggedIn":\s*true/.test((await ask(bin, ['auth', 'status'])).stdout);
-  else ok = (await ask(bin, ['--version'])).code === 0; // works without a login: AI Studio only needs a key
-  return ok ? 'ready' : 'signed out';
+  const res = await ask(bin, { agy: ['usage', '--json'], codex: ['login', 'status'], claude: ['auth', 'status'], opencode: ['--version'] }[name]);
+  if (res.timedOut || res.code === -1) return 'unknown';
+  if (name === 'agy') return /"groups"/.test(res.stdout) ? 'ready' : 'signed out';
+  if (name === 'claude') return /"loggedIn":\s*true/.test(res.stdout) ? 'ready' : 'signed out';
+  if (name === 'codex') return res.code === 0 ? 'ready' : 'signed out';
+  // Works without a login: AI Studio only needs a key.
+  return Number(res.stdout.match(/(\d+)\.\d+/)?.[1]) >= 2 ? 'ready' : 'old';
 }
 
 /**
@@ -60,11 +62,14 @@ const step = (n, title) => say('', `${n}. ${title}`, '-'.repeat(title.length + 3
 async function showApps() {
   const states = await Promise.all(APPS.map(appState));
   APPS.forEach((app, i) => {
-    const label = { ready: '[ok]      ', 'signed out': '[sign in] ', missing: '[optional]' }[states[i]];
+    const label = { ready: '[ok]      ', 'signed out': '[sign in] ', missing: '[optional]', old: '[update]  ', unknown: '[unclear] ' }[states[i]];
     say(`${label} ${app.name.padEnd(12)} ${app.use}`);
     if (states[i] === 'missing') say(`           Not installed. Get it: ${app.get}`);
-    if (states[i] === 'signed out') say(`           Open a terminal, run "${app.login}", and sign in`);
+    if (states[i] === 'signed out') say(`           Open a terminal, run "${app.login}", and sign in${app.bin === 'agy' ? '. Already signed in? Then check your internet connection' : ''}`);
+    if (states[i] === 'old') say('           Installed, but QuotaBridge needs version 2 or newer. Run "opencode upgrade"');
+    if (states[i] === 'unknown') say(`           Installed, but it did not answer. Run "${app.bin}" in a terminal and see what it says`);
   });
+  if (!gitFile()) say('[missing]  Git          needed to list and undo changes. Get it: https://git-scm.com');
   return Object.fromEntries(APPS.map((app, i) => [app.bin, states[i]]));
 }
 
@@ -100,7 +105,7 @@ async function setUpStudio(yes) {
 
 /** The extra allowance for AI Ultra members. You sign in to OpenCode yourself, in another window. */
 async function setUpUltra(yes, question) {
-  if (Date.now() > Date.UTC(2027, 0, 10)) say('Google planned this trial until 9 January 2027. It may have ended.');
+  if (Date.now() > core.ULTRA_TRIAL_END) say('Google planned this trial until 9 January 2027. It may have ended.');
   if (!await yes('Do you pay for Google AI Ultra yourself? (AI Pro and family members cannot use this)', false)) return;
   let state = core.ultraState(await core.openCodeAccounts());
   while (!state.ready && !(await core.openCodeAccounts()).ultra) {
@@ -128,8 +133,10 @@ async function setup(args) {
   if (check) {
     say('');
     const states = await showApps();
-    const missing = states.opencode === 'missing' && 'needs OpenCode';
+    const missing = states.opencode !== 'ready' && 'needs OpenCode 2 or newer';
     say('', `Google AI Studio: ${missing || core.aiStudioState().note}`, `AI Ultra extra:   ${missing || core.ultraState(await core.openCodeAccounts()).note}`);
+    const { installed, here } = core.pluginVersions();
+    say('', `Antigravity plugin: ${!installed ? 'not installed. To add it, run "node quotabridge.js install antigravity"' : installed === here ? `${installed}, up to date` : `${installed}, but this folder has ${here}. Run "node quotabridge.js install antigravity" and restart Antigravity`}`);
     if (!process.stdin.isTTY && !args.includes('--check')) say('', 'For the guided version, run this in a terminal window.');
     return Object.values(states).includes('ready') ? 0 : 1;
   }

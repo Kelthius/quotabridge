@@ -53,4 +53,4 @@ const killTreeSoon = pid => spawn(...taskkill(pid)).on('error', () => {});
 /** The system can refuse to end a program. After this time in total we say so instead of waiting on. */
 const STOP_WAIT_MS = 8000;
 
-module.exports = { git, killTree, killTreeSoon, systemFile, STOP_WAIT_MS };
+module.exports = { git, gitFile, killTree, killTreeSoon, systemFile, STOP_WAIT_MS };

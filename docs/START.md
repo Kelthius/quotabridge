@@ -19,14 +19,14 @@ In the Antigravity desktop app, open **Plugins → QuotaBridge**. Or open it in 
 node /path/to/quotabridge/quotabridge.js panel /path/to/your/project
 ```
 
-At the top, check that the right project is chosen. Below it you see how much is left in each Antigravity group. **Quota left**, at the bottom, also shows when it resets.
+At the top, check that the right project is chosen. Below it you see how much is left in each Antigravity group, this week and for 5 hours. **Quota left**, at the bottom, also shows when it resets.
 
 ## 3. Hand over your first task
 
 1. Under **What to do**, keep "Find or summarize something".
 2. Write the task. The other AI does not see your chat, so name the files and the answer you want: `What does each function in src/cart.js do? One line each, cite path:line.`
 3. Press **Start task**. The line below it names the project the task runs in. "Automatic" picks a fitting plan that still has quota.
-4. The answer appears under **Tasks in this project**.
+4. Follow it under **Tasks in this project**: the plan and model at work, the time, and **Stop task**. The answer appears there too, with **Copy answer**. If a plan failed first, the task says which one and why.
 
 In an Antigravity chat, the same works with `/delegate` followed by the task.
 
@@ -71,6 +71,22 @@ No copying: you chat in the browser, and the AI reads and edits the files itself
 This opens a public address to your project, protected by your approval. It changes at every start. For a permanent one, use [Tailscale Funnel](TUTORIAL.md#tailscale-funnel-setup-persistent-url).
 
 ## Questions
+
+### Something does not work
+
+| What you see | What to do |
+|---|---|
+| A plan is missing or "signed out" | Run `node quotabridge.js setup --check`. It names the command to sign in |
+| OpenCode shows "update" | Run `opencode upgrade`. QuotaBridge needs version 2 |
+| The panel in Antigravity looks old | `setup --check` compares the versions. Run `node quotabridge.js install antigravity` and restart Antigravity |
+| A task failed | Open it to read the reason. **Write it into the form again** lets you try another plan |
+| "Could not check what is left" | You can still start a task. Press **Refresh** later |
+
+### How do I close, update, or remove it?
+
+- **Close:** the browser panel stops with Ctrl+C in its window. The panel in Antigravity closes with the app.
+- **Update:** [two steps](../README.md#update), then restart Antigravity.
+- **Remove:** run `agy plugin uninstall quotabridge`, then delete the QuotaBridge folder and `.quotabridge` in your home folder. Your tasks and answers are in the `.delegate` folder of each project, until you delete them.
 
 ### My Antigravity limit is used up. Can I keep working?
 

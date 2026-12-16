@@ -352,3 +352,23 @@ test('approval: a switch of the project refuses what was waiting', async (t) => 
   assert.equal((await inFlight).status, 403);
   assert.ok(!fs.existsSync(path.join(other, 'note.txt')) && !fs.existsSync(path.join(s.proj, 'note.txt')));
 });
+
+test('--no-tunnel keeps the server private, also when it is started without serve.js', async (t) => {
+  const home = tmpDir(t);
+  const port = await getFreePort();
+  // A file that is no program in place of cloudflared: if this ever breaks, nothing is downloaded or opened.
+  fs.mkdirSync(path.join(home, 'bin'));
+  fs.writeFileSync(path.join(home, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared'), Buffer.alloc(200000));
+  const env = { ...process.env, QUOTABRIDGE_HOME: home, QUOTABRIDGE_TOKEN: 'must_fix_master_token_secret_123456', QUOTABRIDGE_PUBLIC_URL: 'https://old.example' };
+  delete env.QUOTABRIDGE_TUNNEL;
+  delete env.QUOTABRIDGE_PORT;
+  const child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server', 'index.js'), tmpDir(t), '--port', String(port), '--no-tunnel'], { env, stdio: 'ignore' });
+  t.after(() => new Promise((done) => { if (child.exitCode !== null) return done(); child.once('exit', done); child.kill('SIGKILL'); }));
+  let admin = '';
+  for (let i = 0; i < 100 && !admin; i++) {
+    try { admin = (await (await fetch(`http://127.0.0.1:${port}/`)).text()).match(/quotabridge-admin" content="([^"]+)"/)?.[1] || ''; }
+    catch { await new Promise(r => setTimeout(r, 80)); }
+  }
+  const d = await (await fetch(`http://127.0.0.1:${port}/api/dashboard`, { headers: { 'X-Quotabridge-Admin': admin } })).json();
+  assert.deepEqual([d.tunnelMode, d.mcpBaseUrl || ''], ['none', '']);
+});

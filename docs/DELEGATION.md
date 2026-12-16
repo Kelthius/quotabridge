@@ -124,13 +124,13 @@ It is the same panel as in Antigravity, for everyone else. Its address holds a s
 | Antigravity IDE and `agy` in a terminal | `/delegate` and text answers, no panel |
 | Antigravity on the web, cloud agents | Nothing: they run on Google's computers, where your other apps are not installed |
 
-In the panel, choose the project folder and what to do, then start the task. Only **Change code** and **Design a page or interface** may edit files. **Gemini web** as the plan is [method C](#c-copy-and-paste). Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
+In the panel, choose the project folder and what to do, then start the task. Only **Change code** and **Design a page or interface** may edit files. **Gemini web** as the plan is [method C](#c-copy-and-paste). Answers, changed files, and a **Stop task** button are in the list below. While a task runs, the list shows the plan, the model, and the time. The list also shows tasks started from a chat or a terminal.
 
 In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, `delegate_review`, `delegate_log`, and `delegate_web`, which are read-only. Keep the question for `delegate_edit`, which may change files.
 
 Tasks from a chat skip the Gemini group, because your chat most likely uses it already. Tasks from the panel may use every plan.
 
-To update, pull the repository and run `install antigravity` again. To remove it, run `agy plugin uninstall quotabridge`.
+To update, pull the repository and run `install antigravity` again. It starts the copy once to make sure it is complete. `setup --check` shows whether the installed version is up to date. To remove it, run `agy plugin uninstall quotabridge`.
 
 ### 3. Or run it yourself
 
