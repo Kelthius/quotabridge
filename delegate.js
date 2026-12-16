@@ -5,8 +5,9 @@
  *
  * It only starts the official command-line apps (Antigravity `agy`, Codex, OpenCode, Claude Code)
  * with the login you already have. It never reads, stores, or forwards their credentials.
- * One exception, only if you set it yourself: OPENCODE_API_KEY is sent to opencode.ai to read
- * what is left of an OpenCode Go plan.
+ * Two exceptions, only if you set them yourself: OPENCODE_API_KEY is sent to opencode.ai to read
+ * what is left of an OpenCode Go plan, and GEMINI_API_KEY is given to OpenCode for the "aistudio"
+ * worker after you turned that on with "quotabridge.js setup".
  * Guide: docs/DELEGATION.md
  */
 
@@ -32,6 +33,7 @@ const WORKERS = {
   'agy-claude': { bin: 'agy', label: 'Antigravity: Claude and GPT models', group: /^3p/ },
   codex: { bin: 'codex', label: 'Codex: ChatGPT plan' },
   opencode: { bin: 'opencode', label: 'OpenCode: Go plan', group: /^go-/ },
+  aistudio: { bin: 'opencode', label: 'Google AI Studio: your API key, through OpenCode' },
   claude: { bin: 'claude', label: 'Claude Code: Claude plan' }
 };
 
@@ -39,6 +41,8 @@ class UsageError extends Error {}
 
 const HELP = `Usage:
   node quotabridge.js serve [folder]         Connect a web AI to a project folder (serve --help)
+  node quotabridge.js setup                  Guided setup: checks your apps, adds Google AI Studio, runs a test
+  node quotabridge.js setup --check          Only show what works and what is missing
   node quotabridge.js quota                  Show which subscriptions are ready and what is left
   node quotabridge.js run [options] "task"   Give a task to another subscription
   node quotabridge.js review ["focus"]       Let another subscription review your uncommitted changes
@@ -112,7 +116,8 @@ function commandLine(bin, args) {
   };
 }
 
-function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {} }) {
+/** `giveUp` sees each line of output and may return a reason to stop the program. */
+function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp }) {
   return new Promise((resolve) => {
     let cmd;
     try { cmd = commandLine(bin, args); } catch (e) { resolve({ code: -1, timedOut: false, stdout: '', stderr: e.message }); return; }
@@ -122,6 +127,8 @@ function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {} }) {
     const out = [];
     const err = [];
     let timedOut = false;
+    let gaveUp = '';
+    let line = '';
     const stop = () => {
       if (IS_WIN) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
       else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
@@ -134,9 +141,16 @@ function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {} }) {
       clearTimeout(timer);
       process.removeListener('SIGINT', onSignal);
       process.removeListener('SIGTERM', onSignal);
-      resolve({ code, timedOut, stdout: Buffer.concat(out).toString('utf8'), stderr: failure || Buffer.concat(err).toString('utf8') });
+      resolve({ code, timedOut, gaveUp, stdout: Buffer.concat(out).toString('utf8'), stderr: failure || Buffer.concat(err).toString('utf8') });
     };
-    child.stdout.on('data', d => out.push(d));
+    child.stdout.on('data', (d) => {
+      out.push(d);
+      if (!giveUp || gaveUp) return;
+      const lines = (line + d).split('\n');
+      line = lines.pop();
+      gaveUp = lines.map(giveUp).find(Boolean) || '';
+      if (gaveUp) stop();
+    });
     child.stderr.on('data', d => err.push(d));
     child.on('error', e => done(-1, e.message));
     child.on('close', code => done(code));
@@ -225,18 +239,40 @@ function quotaNote(name, w, installed, state) {
   return process.env.OPENCODE_API_KEY ? 'Quota could not be read. Check OPENCODE_API_KEY' : 'Installed. To see what is left, set OPENCODE_API_KEY';
 }
 
+// --- Google AI Studio ------------------------------------------------------
+
+const settingsFile = () => path.join(process.env.QUOTABRIDGE_HOME || path.join(os.homedir(), '.quotabridge'), 'settings.json');
+const readSettings = () => readJsonFile(settingsFile()) || {};
+function saveSettings(patch) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...readSettings(), ...patch }, null, 2) + '\n', { mode: 0o600 });
+}
+
+const keyPrint = (key) => crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+
+/** A key may cost money, so it is used only after setup checked this very key and you agreed. */
+function aiStudioState() {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return { ready: false, note: 'Off. Run "node quotabridge.js setup" to add it' };
+  const saved = readSettings().aistudio;
+  if (saved?.key !== keyPrint(key)) return { ready: false, note: 'A key is set but not turned on. Run "node quotabridge.js setup"' };
+  return { ready: true, note: `${saved.paid ? 'On, with a key that COSTS MONEY per use' : 'On, free tier'}. What is left: aistudio.google.com/rate-limit` };
+}
+
 /** What the quota command and the Antigravity panel show. */
 async function getOverview(exclude = hostWorker()) {
   const buckets = await readQuota();
   const workers = Object.entries(WORKERS).map(([name, w]) => {
-    const installed = !!findBin(w.bin);
+    const studio = name === 'aistudio' && findBin(w.bin) ? aiStudioState() : null;
+    const installed = studio ? studio.ready : !!findBin(w.bin);
     const state = installed && w.group ? poolState(buckets, w.group) : null;
     return {
-      name, label: w.label, installed, note: quotaNote(name, w, installed, state),
+      name, label: w.label, installed, note: studio ? studio.note : quotaNote(name, w, installed, state),
       limits: state ? state.buckets.map(x => ({ window: x.window, left: x.remaining_fraction, resets: x.reset_time || null })) : []
     };
   });
   const installed = installedBins();
+  exclude = [...exclude, ...notReady()];
   const orders = Object.fromEntries(KINDS.map(kind => [kind, rankWorkers({ installed, buckets, exclude, kind })]));
   return { workers, orders };
 }
@@ -257,6 +293,7 @@ function describeOverview({ workers, orders }) {
 
 const installedBins = () => [...new Set(Object.values(WORKERS).map(w => w.bin))].filter(findBin);
 // Called from Claude Code, sending work to Claude Code would save nothing.
+const notReady = () => (aiStudioState().ready ? [] : ['aistudio']);
 const hostWorker = () => (process.env.CLAUDECODE ? ['claude'] : []);
 
 // --- Tasks -----------------------------------------------------------------
@@ -393,16 +430,27 @@ function openCodeEnv(write, search) {
   };
 }
 
-async function pickGoModel(bin, kind) {
+async function pickOpenCodeModel(bin, name, kind) {
   const version = await runProcess(bin, ['--version'], { cwd: os.homedir(), timeoutMs: 30000 });
   // Version 1 has other permission names and would ignore the rules above.
   if (!(Number(version.stdout.match(/(\d+)\.\d+/)?.[1]) >= 2)) throw new Error('OpenCode 2 or newer is needed. Run "opencode upgrade"');
-  const { stdout } = await runProcess(bin, ['models'], { cwd: os.homedir(), timeoutMs: 45000, env: openCodeEnv(false) });
+  const { stdout } = await runProcess(bin, ['models'], { cwd: os.homedir(), timeoutMs: 45000, env: { ...openCodeEnv(false), ...providerEnv(name) } });
+  const provider = PROVIDERS[name];
   // "free" and "contributor" models may use requests for training.
-  const ids = stdout.split(/\r?\n/).map(l => l.trim().match(/^opencode-go\/([\w.-]+)$/)?.[1]).filter(id => id && !/free|contributor/.test(id));
-  const model = chooseModel('opencode', kind, ids);
-  if (!model) throw new Error('No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
-  return `opencode-go/${model}`;
+  const ids = stdout.split(/\r?\n/).map(l => l.trim().split('/')).filter(([p, id, more]) => p === provider && more === undefined && /^[\w.-]+$/.test(id) && !/free|contributor/.test(id));
+  const model = chooseModel(name, kind, ids.map(([, id]) => id));
+  if (!model) throw new Error(name === 'aistudio' ? 'OpenCode lists no free Google model' : 'No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
+  return `${provider}/${model}`;
+}
+
+const PROVIDERS = { opencode: 'opencode-go', aistudio: 'google' };
+const providerEnv = (name) => (name === 'aistudio' ? { GEMINI_API_KEY: process.env.GEMINI_API_KEY || '' } : {});
+
+/** OpenCode repeats a refused request for hours. Another plan is quicker. */
+function tooBusy(line) {
+  const event = line.includes('"retry"') && parseJson(line);
+  if (!event || event.type !== 'retry' || !(event.attempt >= 3 || event.error?.retryAfterMs > 60000)) return '';
+  return String(event.error?.message || 'the provider keeps refusing the request').slice(0, 300);
 }
 
 const answerTokens = (text) => Math.ceil(text.length / 4);
@@ -451,11 +499,13 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     tokens = countTokens(u?.input_tokens - (u?.cached_input_tokens || 0), u?.output_tokens, u?.cached_input_tokens);
     const problem = events.findLast(e => e.type === 'turn.failed' || e.type === 'error');
     if (res.code !== 0 && problem) failed = String(problem.error?.message || problem.message || 'failed').slice(0, 400);
-  } else if (name === 'opencode') {
-    try { model = !model ? await pickGoModel(bin, kind) : model.includes('/') ? model : `opencode-go/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
+  } else if (PROVIDERS[name]) {
+    const studio = name === 'aistudio' ? aiStudioState() : null;
+    if (studio && !studio.ready) return { ok: false, text: '', error: studio.note };
+    try { model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Started without the shared background service, which would not see these settings.
     res = await runProcess(bin, ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'quotabridge', '--model', model],
-      { ...opts, input: task.brief, env: openCodeEnv(write, !hasSecretFiles(task.dir)) });
+      { ...opts, input: task.brief, env: { ...openCodeEnv(write, !hasSecretFiles(task.dir)), ...providerEnv(name) }, giveUp: tooBusy });
     const events = jsonLines(res.stdout);
     const answers = events.filter(e => e.type === 'text' && e.part?.text);
     text = answers.filter(e => e.part.messageID === answers.at(-1).part.messageID).map(e => e.part.text).join('\n');
@@ -475,6 +525,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     if (!json || json.is_error) failed = text || 'no readable answer';
   }
   if (res.timedOut) failed = 'timed out';
+  else if (res.gaveUp) failed = res.gaveUp;
   else if (!failed && res.code !== 0) failed = `exit code ${res.code}`;
   else if (!failed && !text.trim()) failed = 'empty answer';
   const detail = res.stderr.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400);
@@ -553,7 +604,7 @@ async function runWorkers(task, opts) {
   const before = treeState(dir);
   if (write && !before) console.error('Warning: this folder is not a Git repository, so changes cannot be listed or undone with Git.');
   const candidates = opts.to !== 'auto' ? [opts.to] : rankWorkers({
-    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker()], kind: opts.kind
+    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker(), ...notReady()], kind: opts.kind
   });
   if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
@@ -705,6 +756,7 @@ function parseArgs(argv) {
 async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') { console.log(HELP); return 0; }
+  if (command === 'setup') return require('./setup').setup(rest);
   const { opts, words } = parseArgs(rest);
   if (command === 'quota') { console.log(describeOverview(await getOverview())); return 0; }
   if (command === 'collect') {
@@ -745,6 +797,6 @@ function start(argv) {
 }
 
 module.exports = {
-  WORKERS, start, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
+  UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
   createTask, preparePaste, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

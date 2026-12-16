@@ -1,58 +1,108 @@
+<p align="center">
+  <img src="docs/images/banner.svg" alt="QuotaBridge: use all the AI plans you already pay for. Antigravity, Google AI Studio, Gemini web, Codex, Claude Code, and OpenCode Go lead to one answer." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Kelthius/quotabridge/actions/workflows/ci.yml"><img src="https://github.com/Kelthius/quotabridge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white" alt="Node.js 18 or newer"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/npm%20packages-0-2ea44f" alt="No npm packages"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="#set-it-up-in-3-steps"><b>Set up</b></a> &bull;
+  <a href="#get-the-most-from-google-ai-pro"><b>Google AI Pro</b></a> &bull;
+  <a href="#use-it">Use it</a> &bull;
+  <a href="#how-it-works">How it works</a> &bull;
+  <a href="#connect-a-web-ai">Connect a web AI</a> &bull;
+  <a href="#safety">Safety</a> &bull;
+  <a href="#documentation">Docs</a>
+</p>
+
 # QuotaBridge
 
-[![CI](https://github.com/Kelthius/quotabridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kelthius/quotabridge/actions/workflows/ci.yml)
-[![Node >= 18](https://img.shields.io/badge/Node-%3E%3D%2018-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**You pay for several AI plans, but one runs out while the others sit unused.** QuotaBridge hands a task from the app you work in to another plan and brings back a short answer.
 
-**Use all the AI plans you already pay for.** When one plan runs low, QuotaBridge hands the task to another and brings back a short answer.
-
-[Quick Start](#quick-start) · [How it works](#how-it-works) · [Connect a web AI](#connect-a-web-ai) · [Safety](#safety) · [Documentation](#documentation)
-
-It works with **Antigravity (Gemini and Claude models), Codex, OpenCode Go, and Claude Code**, using each provider's official app and your own login. It does not raise any limit, share accounts, or copy browser cookies.
+It starts each provider's official app with your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
 ![Terminal recording: QuotaBridge sends a review of src/cart.js to Codex, which finds two bugs. A second task with --write fixes both, and git diff shows the changes.](docs/images/demo.gif)
 
 *A sample project with two planted bugs, handed to Codex. The output is real; only the waiting (22 and 45 seconds) is shortened.*
 
-> Based on [Easy MCP](https://github.com/doc-shashank/easy-mcp) by Anh Phong. The server, dashboard, and file tools come from that project; delegation and [many security changes](docs/HARDENING_CHANGELOG.md) were added here.
-
 ---
 
-## Quick Start
+## Set It Up in 3 Steps
 
-You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of `agy`, `codex`, `opencode`, or `claude` installed and signed in. Nothing else to install.
+**1. Install what you need.** [Node.js](https://nodejs.org) 18 or newer, [Git](https://git-scm.com), and at least one AI app. For a Google plan, take [Antigravity](https://antigravity.google/download) and [OpenCode](https://opencode.ai/download), which is free.
+
+**2. Download QuotaBridge and start the guided setup.**
 
 ```bash
 git clone https://github.com/Kelthius/quotabridge.git
 cd quotabridge
-
-node quotabridge.js quota            # what is ready, and what is left
-node quotabridge.js install claude   # add the skill (or: antigravity, codex, opencode)
+node quotabridge.js setup
 ```
 
-Start a new session in that app and hand over a task. In Claude Code, type `/delegate`; in the other apps, start with "Delegate this:".
+It checks your apps, offers the free Google AI Studio models, adds `/delegate` to the app you work in, and runs one small test. It asks before every change and never asks for a key or password.
+
+**3. Restart that app and hand over a task.**
 
 ```text
 /delegate find every place that reads the config file and list which ones ignore errors
 ```
 
-**In Antigravity**, `install antigravity` adds a plugin. Restart the desktop app and open **Plugins → QuotaBridge** to see what quota is left, start tasks, and read the answers. [What works in which Antigravity app](docs/DELEGATION.md#antigravity-panel)
+Something not working? `node quotabridge.js setup --check` shows what is ready and what is missing, and changes nothing.
 
-Or run a task yourself from any project folder:
+---
 
-```bash
-node /path/to/quotabridge/quotabridge.js run "Review src/login.js for bugs. List path:line and the problem."
-```
+## Get the Most from Google AI Pro
 
-Two common tasks are ready-made:
+With a Google account and Google AI Pro, you can use several separate limits. QuotaBridge works with these:
 
-```bash
-node /path/to/quotabridge/quotabridge.js review             # review my uncommitted changes
-node /path/to/quotabridge/quotabridge.js log build.log      # explain this log
-```
+| Where | Best for | Automatic? | Good to know |
+|---|---|---|---|
+| **Antigravity: Gemini models** | Your main work | Yes | Weekly and 5-hour limit |
+| **Antigravity: Claude and GPT models** | Reviews and edits | Yes | Has its own limits, separate from Gemini |
+| **Google AI Studio** (free API key) | Searches and logs | Yes, after `setup` | Anyone can get a key. Daily limit, and sometimes overloaded. Not for confidential code |
+| **Gemini web** | Long reading, questions, plans | No, you copy and paste | Very likely separate from Antigravity |
 
-Each answer ends with what the other plan used and whether the files and lines it names exist. Tasks are read-only unless you add `--write`. The **[Delegation Guide](docs/DELEGATION.md)** explains which plans really add quota, how a plan is chosen, and what protects you.
+**A good routine:**
+
+1. Work in Antigravity as usual.
+2. Say `/delegate` for searching, summarizing, and logs. These go to a quick or free model.
+3. For one big question about many files, choose **Gemini web** in the QuotaBridge panel. It copies the task and the files for you.
+4. Keep Antigravity's strong models for writing code and for checking.
+
+Small tasks are not worth handing over: explaining them costs more than doing them.
+
+<details>
+<summary><strong>What is included in Google AI Pro but not connected here</strong></summary>
+
+- **[Jules](https://jules.google/docs/usage-limits/)** works on GitHub repositories on its own, with 100 tasks a day on Pro. Use it directly for fixes and tests that can wait.
+- **[$10 of Google Cloud credit a month](https://support.google.com/googleone/answer/14534406)**. Google does not clearly say whether it pays for AI Studio, and using it needs a project with billing. QuotaBridge does not need it.
+
+Checked on 16 December 2026. Google changes this often.
+
+</details>
+
+---
+
+## Use It
+
+| You want to | In the app | In a terminal |
+|---|---|---|
+| Hand over any task | `/delegate …` | `node quotabridge.js run "…"` |
+| Find or summarize something | `/delegate …` | `node quotabridge.js run --for search "…"` |
+| Review your uncommitted changes | `/delegate review my changes` | `node quotabridge.js review` |
+| Explain a long log | `/delegate explain build.log` | `node quotabridge.js log build.log` |
+| Let another plan change files | Ask for the change | `node quotabridge.js run --write "…"` |
+| See what is left | Open the panel in Antigravity | `node quotabridge.js quota` |
+
+In a terminal, start it from your project folder and use the full path to `quotabridge.js`. In Codex and OpenCode, write "Delegate this:" instead of `/delegate`.
+
+**In the Antigravity desktop app**, open **Plugins → QuotaBridge** for a panel with your quota, tasks, and answers. [What works in which Antigravity app](docs/DELEGATION.md#antigravity-panel)
+
+Each answer ends with the tokens the other plan used, and whether the files and lines it names exist. Tasks are read-only unless you allow edits.
 
 ---
 
@@ -60,32 +110,32 @@ Each answer ends with what the other plan used and whether the files and lines i
 
 ```mermaid
 flowchart LR
-    you["You, or the AI app<br/>you work in"] -->|"task"| qb["QuotaBridge<br/>picks a plan with quota left"]
-    qb --> agy["Antigravity<br/>Gemini or Claude models"]
-    qb --> codex["Codex<br/>ChatGPT plan"]
-    qb --> opencode["OpenCode<br/>Go plan"]
-    qb --> claude["Claude Code<br/>Claude plan"]
-    agy --> answer["Short answer<br/>+ list of changed files"]
-    codex --> answer
-    opencode --> answer
-    claude --> answer
+    you["The app<br/>you work in"] -->|"task"| qb["QuotaBridge<br/>picks plan and model"]
+    qb -->|"search, logs"| quick["Quick models<br/>OpenCode Go, AI Studio"]
+    qb -->|"reviews, edits,<br/>hard questions"| strong["Strong models<br/>Codex, Antigravity"]
+    quick --> answer["Short answer"]
+    strong --> answer
     answer -->|"you check it"| you
 ```
 
-One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity and, with your key, for OpenCode Go. Simple searches go to a quick model and demanding work to a strong one: see [which model does what, and why](docs/MODELS.md).
+- **Easy work goes to quick models, demanding work to strong ones.** The choice rests on public benchmarks and our own tests: [which model does what, and why](docs/MODELS.md).
+- **Quota that would expire goes first,** where an app reports what is left (Antigravity, and OpenCode Go with your key).
+- **If a plan is empty or overloaded, the next one takes over,** unless files were already changed.
 
-QuotaBridge has a second part, for people who work with an AI in the browser:
+The [Delegation Guide](docs/DELEGATION.md) explains which plans really add quota and what protects you.
 
-| | **Delegate** | **Connect a web AI** |
-|---|---|---|
-| Command | `quotabridge.js run` | `quotabridge.js serve` |
-| What it does | Sends a task to another AI app on this computer | Lets Gemini, Claude, or ChatGPT on the web work in one project folder |
-| Automatic? | Yes | No, you chat in the browser and approve access |
-| Opens a public address? | No | Yes, unless you add `--no-tunnel` |
+<details>
+<summary><strong>Why is there no Rust core?</strong></summary>
+
+Almost all the waiting is for the AI model, usually 10 to 60 seconds. A faster program on your computer would not shorten that. File search for a connected web AI uses [ripgrep](https://github.com/BurntSushi/ripgrep), which is written in Rust, when it is installed.
+
+</details>
 
 ---
 
 ## Connect a Web AI
+
+This is a separate, optional part: it lets Gemini, Claude, or ChatGPT in the browser work in one project folder. You chat there and approve access. Unlike delegating, it opens a public address unless you add `--no-tunnel`.
 
 ```bash
 # Look around first, on this computer only
@@ -168,7 +218,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 <details>
 <summary><strong>Every network connection it makes</strong></summary>
 
-**Delegating:** The app it starts (`agy`, `codex`, `opencode`, or `claude`) connects to its own provider. QuotaBridge itself sends nothing, with one exception: if you set `OPENCODE_API_KEY`, it asks `opencode.ai` what is left of your Go plan.
+**Delegating:** The app it starts (`agy`, `codex`, `opencode`, or `claude`) connects to its own provider. QuotaBridge itself sends nothing, with two exceptions: if you set `OPENCODE_API_KEY`, it asks `opencode.ai` what is left of your Go plan, and `setup` sends one tiny request to Google to find out whether your `GEMINI_API_KEY` is free.
 
 **Connecting a web AI:** `quotabridge.js serve` only makes these connections. Programs you let the AI run can make their own.
 

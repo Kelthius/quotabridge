@@ -1,0 +1,164 @@
+'use strict';
+
+/**
+ * Guided setup: finds your AI apps, offers Google AI Studio, adds the skill to your main app, and
+ * runs one real task. It asks before every change and never asks you to type a key or password.
+ */
+
+const os = require('os');
+const path = require('path');
+const readline = require('readline');
+const core = require('./delegate');
+
+const IS_WIN = process.platform === 'win32';
+const APPS = [
+  { bin: 'agy', name: 'Antigravity', use: 'your Google plan: Gemini, Claude, and GPT models', get: 'https://antigravity.google/download', login: 'agy' },
+  { bin: 'opencode', name: 'OpenCode', use: 'free Google AI Studio models, and an OpenCode Go plan if you have one', get: 'https://opencode.ai/download', login: 'opencode auth login' },
+  { bin: 'codex', name: 'Codex', use: 'your ChatGPT plan', get: 'https://learn.chatgpt.com/docs/codex/cli', login: 'codex login' },
+  { bin: 'claude', name: 'Claude Code', use: 'your Claude plan', get: 'https://code.claude.com/docs/en/setup', login: 'claude auth login' }
+];
+
+const ask = (bin, args, timeoutMs = 45000) => core.runProcess(bin, args, { cwd: os.homedir(), timeoutMs });
+
+/** 'ready', 'signed out', or 'missing'. */
+async function appState({ bin: name }) {
+  const bin = core.findBin(name);
+  if (!bin) return 'missing';
+  let ok;
+  if (name === 'agy') ok = /"groups"/.test((await ask(bin, ['usage', '--json'])).stdout);
+  else if (name === 'codex') ok = (await ask(bin, ['login', 'status'])).code === 0;
+  else if (name === 'claude') ok = /"loggedIn":\s*true/.test((await ask(bin, ['auth', 'status'])).stdout);
+  else ok = (await ask(bin, ['--version'])).code === 0; // works without a login: AI Studio only needs a key
+  return ok ? 'ready' : 'signed out';
+}
+
+/**
+ * Asks for one word from a model that Google does not offer for free. A free key is refused with a
+ * limit of 0; a key that gets an answer is being billed (far below one cent for this request).
+ */
+async function checkGeminiKey(key) {
+  const call = async (pathname, body) => {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/${pathname}`, {
+      method: body ? 'POST' : 'GET', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(60000)
+    });
+    return { status: res.status, message: String((await res.json().catch(() => ({}))).error?.message || '') };
+  };
+  try {
+    const list = await call('models?pageSize=1');
+    if (list.status !== 200) return { state: 'invalid', message: list.message || `error ${list.status}` };
+    const paidOnly = await call('models/gemini-4-neon:generateContent', { contents: [{ parts: [{ text: 'Hi' }] }], generationConfig: { maxOutputTokens: 1 } });
+    if (paidOnly.status === 200) return { state: 'paid' };
+    if (paidOnly.status === 429 && /free_tier[^\n]*limit: 0\b/.test(paidOnly.message)) return { state: 'free' };
+    return { state: 'unknown', message: paidOnly.message.split('\n')[0] || `error ${paidOnly.status}` };
+  } catch (e) { return { state: 'unknown', message: e.message }; }
+}
+
+const say = (...lines) => console.log(lines.join('\n'));
+const step = (n, title) => say('', `${n}. ${title}`, '-'.repeat(title.length + 3));
+
+async function showApps() {
+  const states = await Promise.all(APPS.map(appState));
+  APPS.forEach((app, i) => {
+    const label = { ready: '[ok]     ', 'signed out': '[sign in]', missing: '[missing]' }[states[i]];
+    say(`${label} ${app.name.padEnd(12)} ${app.use}`);
+    if (states[i] === 'missing') say(`           Get it: ${app.get}`);
+    if (states[i] === 'signed out') say(`           Open a terminal, run "${app.login}", and sign in`);
+  });
+  return Object.fromEntries(APPS.map((app, i) => [app.bin, states[i]]));
+}
+
+function showKeyHelp() {
+  say('No key found. To add one (free, about 2 minutes):',
+    '  1. Open https://aistudio.google.com/apikey and create a key in a project WITHOUT billing.',
+    '  2. Save it on this computer yourself. This window never asks for it.');
+  if (IS_WIN) say('     In a new PowerShell window:', "       [Environment]::SetEnvironmentVariable('GEMINI_API_KEY', (Read-Host 'Key'), 'User')");
+  else say('     Add this line to ~/.zshrc or ~/.bashrc:', '       export GEMINI_API_KEY=your-key');
+  say('  3. Open a new terminal and run this setup again.');
+}
+
+async function setUpStudio(yes) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) { showKeyHelp(); return; }
+  if (core.aiStudioState().ready) { say(`[ok]      ${core.aiStudioState().note}`); return; }
+  say('Found GEMINI_API_KEY. Checking with Google whether it is free…');
+  const { state, message } = await checkGeminiKey(key);
+  if (state === 'invalid') { say(`[problem] Google refused the key: ${message}`); return; }
+  if (state === 'unknown') { say(`[problem] Could not tell whether this key costs money, so it stays off: ${message}`, '          Try again later.'); return; }
+  say(state === 'free' ? '[ok]      Free tier: Google refuses requests above the limit and charges nothing.'
+    : '[careful] This key belongs to a project WITH BILLING. Every task would cost money.',
+  '',
+  'Good to know:',
+  '- It is used for searches and logs only. The free models are too weak for reviews and edits.',
+  '- On the free tier, Google may use what you send to improve its products, and people may read it.',
+  '  In the EEA, Switzerland, and the UK, its stricter rules for paid use apply instead.',
+  '- So do not use it for confidential projects.', '');
+  if (!await yes('Use Google AI Studio for searches and logs?', state === 'free')) return;
+  core.saveSettings({ aistudio: { key: core.keyPrint(key), paid: state === 'paid' } });
+  say('[ok]      Turned on. Only a fingerprint of the key was saved, not the key.');
+}
+
+async function setup(args) {
+  if (args.some(a => a !== '--check')) throw new core.UsageError('setup only knows --check');
+  const check = args.includes('--check') || !process.stdin.isTTY && !process.env.QUOTABRIDGE_SETUP_PIPE;
+  say('QuotaBridge setup', check ? 'Only checking. Nothing is changed.' : 'Press Enter to accept the choice in capitals. Nothing changes without your yes.');
+
+  if (check) {
+    say('');
+    const states = await showApps();
+    say('', `Google AI Studio: ${states.opencode === 'missing' ? 'needs OpenCode' : core.aiStudioState().note}`);
+    if (!process.stdin.isTTY && !args.includes('--check')) say('', 'For the guided version, run this in a terminal window.');
+    return Object.values(states).includes('ready') ? 0 : 1;
+  }
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  let closed = false;
+  rl.once('close', () => { closed = true; });
+  const lines = rl[Symbol.asyncIterator]();
+  const question = async (text) => {
+    if (closed) process.stdout.write(text);
+    else { rl.setPrompt(text); rl.prompt(); }
+    const { value, done } = await lines.next();
+    if (done) throw new Error('Setup was closed. Run it again at any time');
+    return value.trim();
+  };
+  const yes = async (text, byDefault = true) => {
+    const a = (await question(`${text} ${byDefault ? '[Y/n]' : '[y/N]'} `)).toLowerCase();
+    return a ? a.startsWith('y') : byDefault;
+  };
+
+  try {
+    step(1, 'Your AI apps');
+    let states = await showApps();
+    while (Object.values(states).some(s => s !== 'ready')) {
+      const answer = await question('\nInstall or sign in to what you want, then type "r" to check again. Enter continues: ');
+      if (answer.toLowerCase() !== 'r') break;
+      states = await showApps();
+    }
+    if (!Object.values(states).includes('ready')) { say('', 'At least one app must be ready. Install one, then run this again.'); return 1; }
+
+    step(2, 'Google AI Studio (free, optional)');
+    if (states.opencode === 'ready') await setUpStudio(yes);
+    else say('Needs OpenCode, which is free: https://opencode.ai/download', 'Skipped for now. Run this setup again afterwards.');
+
+    step(3, 'Add "/delegate" to the app you work in');
+    const choices = [['agy', 'antigravity'], ['claude', 'claude'], ['codex', 'codex'], ['opencode', 'opencode']].filter(([bin]) => states[bin] === 'ready').map(([, app]) => app);
+    const picked = (await question(`Which app? ${choices.join(', ')}, or none [${choices[0]}] `)).toLowerCase() || choices[0];
+    if (choices.includes(picked)) {
+      try { core.install(picked); } catch (e) { say(`[problem] ${e.message}`); }
+    } else say('Nothing was added.');
+
+    step(4, 'Try it');
+    if (await yes('Run one small read-only task now? It uses a little quota.')) {
+      const code = await core.runTask({ dir: __dirname, text: 'In package.json, what are the name and the minimum Node.js version of this project? One line, cite path:line.', write: false, kind: 'search', to: 'auto', not: [], model: '', timeoutMs: 3 * 60000 });
+      say('', code === 0 ? '[ok]      It works.' : '[problem] No plan could do the task. The lines above say why.');
+    }
+
+    const script = path.join(__dirname, 'quotabridge.js');
+    say('', 'Done. Next:', ...(choices.includes(picked) ? [`- Restart ${picked === 'antigravity' ? 'Antigravity' : 'the app'}, then type: /delegate find every place that reads the config file`] : []),
+      `- See what is left: node "${script}" quota`, '- Use Gemini web too: docs/DELEGATION.md, part C');
+    return 0;
+  } finally { rl.close(); }
+}
+
+module.exports = { setup, checkGeminiKey };

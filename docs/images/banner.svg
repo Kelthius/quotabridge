@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" role="img" aria-labelledby="t">
+  <title id="t">QuotaBridge: use all the AI plans you already pay for</title>
+  <rect width="1200" height="320" rx="16" fill="#0f1f2e"/>
+  <g font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif">
+    <text x="64" y="142" font-size="68" font-weight="700" fill="#ffffff">QuotaBridge</text>
+    <text x="66" y="192" font-size="27" fill="#c5d3de">Use all the AI plans you already pay for.</text>
+    <text x="66" y="230" font-size="27" fill="#c5d3de">When one runs low, another does the task.</text>
+    <g fill="none" stroke-width="3">
+      <path d="M900 66 C1000 66 1000 160 1076 160" stroke="#f2b84b"/>
+      <path d="M900 113 C990 113 1000 160 1076 160" stroke="#f2b84b"/>
+      <path d="M900 160 H1076" stroke="#f2b84b"/>
+      <path d="M900 207 C990 207 1000 160 1076 160" stroke="#6fb7d6"/>
+      <path d="M900 254 C1000 254 1000 160 1076 160" stroke="#6fb7d6"/>
+    </g>
+    <g font-size="21" fill="#ffffff" text-anchor="end">
+      <text x="882" y="73">Antigravity</text>
+      <text x="882" y="120">Google AI Studio</text>
+      <text x="882" y="167">Gemini web</text>
+      <text x="882" y="214">Codex, Claude Code</text>
+      <text x="882" y="261">OpenCode Go</text>
+    </g>
+    <circle cx="1100" cy="160" r="24" fill="#f2b84b"/>
+    <path d="M1089 160 l8 8 l15 -16" fill="none" stroke="#0f1f2e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1100" y="216" font-size="19" fill="#c5d3de" text-anchor="middle">one answer</text>
+  </g>
+</svg>

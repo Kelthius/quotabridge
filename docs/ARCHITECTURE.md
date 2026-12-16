@@ -36,6 +36,7 @@ flowchart LR
 |---|---|
 | `quotabridge.js` | Entry point: `serve` starts `serve.js`, every other command goes to `delegate.js` |
 | `delegate.js` | Hands a task to another AI app through its official CLI |
+| `setup.js` | Guided setup, and the check whether a Google API key is free |
 | `routes.js` | Which plan and model suit which kind of task |
 | `tasks.js` | Ready-made review and log tasks, the text for pasting into a web chat, removal of known key formats, and the check of file references in answers |
 | `antigravity/` | Antigravity plugin: `server.js` (MCP server over stdio, starts `quotabridge.js run`), `panel.html` (the panel), and its own skill |

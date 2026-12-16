@@ -8,7 +8,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { chooseModel } = require('../routes');
-const { rankWorkers, parseArgs, goBuckets, openCodeEnv } = require('../delegate');
+const { rankWorkers, parseArgs, goBuckets, openCodeEnv, tooBusy } = require('../delegate');
+const { checkGeminiKey } = require('../setup');
 const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../tasks');
 
 const SCRIPT = path.join(__dirname, '..', 'quotabridge.js');
@@ -43,7 +44,7 @@ ${codexJs}`);
     fs.writeFileSync(oc, `const fs = require('fs'); const args = process.argv.slice(2);
 const emit = o => console.log(JSON.stringify(o));
 if (args[0] === '--version') console.log('opencode v2.5.1');
-else if (args[0] === 'models') console.log('opencode/x-free\\nopencode-go/a-contributor\\nopencode-go/glm-5.4');
+else if (args[0] === 'models') console.log('opencode/x-free\\nopencode-go/a-contributor\\nopencode-go/glm-5.4\\ngoogle/gemini-2.5-flash-lite\\ngoogle/gemini-3.5-flash-lite\\ngoogle/gemini-4-neon');
 else { const brief = fs.readFileSync(0, 'utf8'); const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
 ${openCodeJs} }`);
     fs.writeFileSync(path.join(bin, 'opencode.cmd'), `@"${process.execPath}" "${oc}" %*\r\n`);
@@ -53,6 +54,7 @@ ${openCodeJs} }`);
   delete env.QUOTABRIDGE_DELEGATED;
   delete env.QUOTABRIDGE_HOME;
   delete env.OPENCODE_API_KEY;
+  delete env.GEMINI_API_KEY;
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
   const gitDir = path.dirname(execFileSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0]);
   env[pathKey] = [bin, gitDir, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32')] : ['/bin'])].join(path.delimiter);
@@ -73,14 +75,16 @@ test('quick work goes to the quick plan, demanding work to strong ones', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
   const pool = (id, left) => ({ id, window: 'weekly', remaining_fraction: left, reset_time: new Date(now + 3 * DAY).toISOString() });
   const rank = (kind, go) => rankWorkers({ installed: ['agy', 'codex', 'opencode', 'claude'], now, kind, buckets: [pool('gemini-weekly', 0.2), pool('3p-weekly', 0.9), pool('go-weekly', go)] });
-  assert.deepEqual(rank('search', 0.3), ['opencode', 'agy-claude', 'codex', 'gemini', 'claude']);
-  assert.deepEqual(rank('search', 0.01), ['agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('search', 0.3), ['opencode', 'aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('search', 0.01), ['aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
   assert.deepEqual(rank('edit', 1), ['agy-claude', 'codex', 'gemini', 'opencode', 'claude'], 'spare quota never puts a weaker plan first');
 });
 
 test('the model fits the kind of task, also when newer versions appear', () => {
   const go = ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-fast', 'glm-5.3', 'glm-5.4', 'kimi-k3', 'kimi-k3.1-pro', 'qwen4-max'];
   assert.deepEqual(['search', 'review', 'edit', 'design'].map(k => chooseModel('opencode', k, go)), ['deepseek-v4.1-flash', 'kimi-k3.1-pro', 'glm-5.3', 'qwen4-max']);
+  assert.equal(chooseModel('aistudio', 'search', ['gemini-2.5-flash-lite', 'gemini-3.10-flash-lite', 'gemini-3.5-flash-lite', 'gemini-4-neon']), 'gemini-3.10-flash-lite', 'the newest');
+  assert.equal(chooseModel('aistudio', 'review', ['gemini-4-neon']), '', 'never a model that costs money');
   assert.equal(chooseModel('opencode', 'search', ['deepseek-v5-flash']), 'deepseek-v5-flash');
   assert.equal(chooseModel('opencode', 'edit', ['something-new']), 'something-new');
   assert.equal(chooseModel('codex', 'think', ['gpt-7-astra', 'gpt-6.2-sol']), 'gpt-7-astra');
@@ -204,6 +208,60 @@ emit({ type: 'text', part: { messageID: '2', text: JSON.stringify({ model: args[
   const rules = JSON.parse(openCodeEnv(true, true).OPENCODE_CONFIG_CONTENT).permissions;
   assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'deny' });
   assert.ok(rules.findIndex(p => p.action === 'edit' && p.resource === '.git/*' && p.effect === 'deny') > rules.findIndex(p => p.action === 'edit' && p.effect === 'allow'));
+});
+
+test('AI Studio is used only after setup agreed to this key, and only for quick work', (t) => {
+  const { home, run } = setup(t, 'answer("codex did it");', 'emit({ type: "text", part: { messageID: "m", text: [args[args.indexOf("--model") + 1], process.env.GEMINI_API_KEY || "no key"].join(" ") } });');
+  const env = { GEMINI_API_KEY: 'test-key' };
+  assert.match(run(['run', '--to', 'aistudio', 'x']).stderr, /Off\. Run/);
+  assert.match(run(['run', '--to', 'aistudio', 'x'], { env }).stderr, /not turned on/);
+  assert.doesNotMatch(run(['quota'], { env }).stdout, /auto for search and log: .*aistudio/);
+  const turnOn = key => {
+    fs.mkdirSync(path.join(home, '.quotabridge'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.quotabridge', 'settings.json'), JSON.stringify({ aistudio: { key: require('crypto').createHash('sha256').update(key).digest('hex').slice(0, 16), paid: false } }));
+  };
+  turnOn('test-key');
+  assert.match(run(['run', '--for', 'search', '--not', 'opencode', 'x'], { env }).stdout, /google\/gemini-3\.5-flash-lite test-key/);
+  assert.match(run(['run', '--for', 'search', 'x'], { env }).stdout, /opencode-go\/glm-5\.4 no key/, 'other workers never see the key');
+  assert.match(run(['run', '--for', 'review', 'x'], { env }).stdout, /codex did it/);
+  turnOn('another-key');
+  assert.match(run(['run', '--to', 'aistudio', 'x'], { env }).stderr, /not turned on/, 'a changed key needs a new check');
+});
+
+test('a plan that keeps refusing is left quickly', (t) => {
+  const retry = (attempt, retryAfterMs) => JSON.stringify({ type: 'retry', attempt, error: { message: 'high demand', retryAfterMs } });
+  assert.equal(tooBusy(retry(1, 2000)), '');
+  assert.equal(tooBusy(retry(3, 2000)), 'high demand');
+  assert.equal(tooBusy(retry(1, 3600000)), 'high demand');
+  assert.equal(tooBusy('{"type":"text","part":{"text":"\\"retry\\""}}'), '');
+  const { run } = setup(t, 'answer("codex did it");', `console.log(${JSON.stringify(retry(3, 1))}); setTimeout(() => {}, 60000);`);
+  const t0 = Date.now();
+  const res = run(['run', '--for', 'search', 'x']);
+  assert.match(res.stderr, /opencode failed: high demand/);
+  assert.match(res.stdout, /codex did it/);
+  assert.ok(Date.now() - t0 < 30000);
+});
+
+test('setup tells a free key from a paid one, and stays careful when unsure', async (t) => {
+  const real = global.fetch;
+  t.after(() => { global.fetch = real; });
+  const answers = (...list) => { global.fetch = async () => { const [status, message] = list.shift(); return { status, json: async () => ({ error: { message } }) }; }; };
+  const state = async (...list) => { answers(...list); return (await checkGeminiKey('k')).state; };
+  assert.equal(await state([200], [429, 'Quota exceeded for metric: x/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon']), 'free');
+  assert.equal(await state([200], [200]), 'paid');
+  assert.equal(await state([200], [429, 'Quota exceeded for metric: x/paid_requests, limit: 10']), 'unknown');
+  assert.equal(await state([200], [503, 'high demand']), 'unknown');
+  assert.equal(await state([400, 'API key not valid']), 'invalid');
+});
+
+test('setup asks before each change, and only checks without a terminal', (t) => {
+  const { home, run } = setup(t, 'answer("the name is quotabridge");');
+  assert.match(run(['setup']).stdout, /Only checking/);
+  const res = run(['setup'], { env: { QUOTABRIDGE_SETUP_PIPE: '1' }, input: '\nnone\ny\n' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /\[missing\] Antigravity[^]*Needs OpenCode[^]*Nothing was added[^]*the name is quotabridge[^]*It works/);
+  assert.ok(!fs.existsSync(path.join(home, '.agents')));
+  assert.equal(run(['setup', '--yolo']).status, 2);
 });
 
 test('an OpenCode error is reported, and Go usage becomes what is left', (t) => {

@@ -93,3 +93,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - OpenCode works as a worker with a locked-down agent. `review` and `log` need no brief. Each answer shows the tokens used and whether its file references exist.
 10. **Model Choice by Task and Gemini Web (`routes.js`, `docs/MODELS.md`, `antigravity/`):**
    - `--for` sends searches and logs to a quick model, and reviews, edits, analysis, and design to strong ones. A task can also be copied into Gemini web and its answer pasted back.
+11. **Guided Setup and Google AI Studio (`setup.js`, `delegate.js`):**
+   - `setup` checks the installed apps, adds the skill, and runs a test. A free Google API key can do searches and logs, after a check that it costs nothing. A plan that keeps refusing requests is left within seconds.

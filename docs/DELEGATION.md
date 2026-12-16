@@ -26,6 +26,7 @@ Two apps from the same provider can draw on the same limit. Moving work between 
 | Codex and ChatGPT (Plus, Pro, Business) | **Mostly no.** [They share one allowance](https://learn.chatgpt.com/docs/pricing); instant text replies do not count |
 | Antigravity's Gemini models and its Claude/GPT models | **Yes.** `agy usage` shows a separate weekly and 5-hour limit for each group |
 | Antigravity and the Gemini app | **Very likely yes.** Google says [each product has its own AI usage limits](https://support.google.com/googleone/answer/16286513). Antigravity's plan page also mentions a "shared Gemini quota" without explaining it, so compare both before and after a task |
+| Antigravity and Google AI Studio | **Yes.** AI Studio counts [per API project](https://aistudio.google.com/docs/rate-limits) and has a free tier |
 | OpenCode Go and any other plan | **Yes.** [Go](https://opencode.ai/docs/go/) has its own 5-hour, weekly, and monthly limits |
 | OpenCode signed in with ChatGPT or Claude | **No.** [It uses that plan](https://opencode.ai/docs/providers/), so QuotaBridge does not use it |
 | Claude, OpenAI, and Google plans | **Yes.** They are separate companies |
@@ -33,6 +34,8 @@ Two apps from the same provider can draw on the same limit. Moving work between 
 ## A. Command line
 
 ### 1. Set up (once)
+
+The quickest way is `node quotabridge.js setup`. It does the steps below with you.
 
 You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of these apps. Install it from its provider, run it once, and sign in with your own account:
 
@@ -42,6 +45,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of the
 | `agy-claude` | Antigravity CLI | `agy` | Claude/GPT group of your Google AI plan |
 | `codex` | Codex CLI | `codex` | ChatGPT plan |
 | `opencode` | OpenCode 2 or newer | `opencode` | OpenCode Go plan |
+| `aistudio` | OpenCode 2 or newer | `opencode` | Google AI Studio, with your API key |
 | `claude` | Claude Code | `claude` | Claude plan |
 
 Then check what is ready. Use the full path to your copy of this repository:
@@ -65,6 +69,16 @@ auto would try: codex, then gemini
 - QuotaBridge [picks a Go model by the kind of task](MODELS.md), and never one that may use your requests for training: "free" and "contributor" models are left out. `--to opencode --model glm-5.4` chooses another; `opencode models` lists them.
 - To see what is left, set the environment variable `OPENCODE_API_KEY` to your Go key yourself. QuotaBridge sends it only to `opencode.ai`. Without it everything else still works.
 - Keep **Use balance** off in the OpenCode console if you do not want to pay more. When it is on, Go continues on paid credit after the limit.
+
+#### Google AI Studio
+
+Google offers some Gemini models for free through an API key. QuotaBridge uses them for searches and logs only.
+
+- Create a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) in a project **without billing**, save it as the environment variable `GEMINI_API_KEY`, and run `setup`.
+- `setup` asks Google whether the key is free, tells you if it would cost money, and turns it on only after your yes. A different key has to be checked again. If you add billing to that project later, the same key starts to cost money.
+- To turn AI Studio off, delete `~/.quotabridge/settings.json`.
+- On the free tier, Google [may use what you send to improve its products, and people may read it](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, the stricter rules for paid use apply. Do not use it for confidential projects.
+- The free models are sometimes overloaded. QuotaBridge then moves on to the next plan.
 
 ### 2. Let your AI assistant do it
 
@@ -144,7 +158,7 @@ All 7 file references exist. Whether the statements are right is for you to chec
 ### How `auto` chooses
 
 1. It skips apps that are not installed, and Antigravity groups or an OpenCode Go plan with less than 5% left.
-2. For `search` and `log` it starts with OpenCode Go, which has quick and cheap models. For everything else it starts with the strong plans: Codex and the two Antigravity groups. [The models and the reasons](MODELS.md)
+2. For `search` and `log` it starts with OpenCode Go, then Google AI Studio, which have quick and cheap models. For everything else it starts with the strong plans: Codex and the two Antigravity groups. [The models and the reasons](MODELS.md)
 3. Among those strong plans, an Antigravity group with **more quota left than time left** until its weekly reset goes first, because that quota would expire unused. Then Codex, then groups that are being used up too fast.
 4. Claude Code goes last, and is skipped when the request comes from Claude Code.
 5. If a worker fails without changing files, the next one is tried. If it changed files first, the tool stops so you can look.
@@ -156,7 +170,7 @@ Only Antigravity and OpenCode Go report their remaining quota to scripts. For Co
 - Tasks are **read-only** unless you pass `--write`, using each app's own read-only or plan mode. In a Git project, the tool compares files before and after and warns about any change Git can see.
 - OpenCode gets a locked-down agent, because it allows everything by default: it can read and list files, edit them only with `--write`, and never run commands. The project's own `opencode.json` is ignored. It cannot open `.env` files or keys, and in a project that has some, it also gets no text search, which would show their content.
 - It never uses the "skip all permissions" options, and only one `--write` task runs per project.
-- It never reads login files, and uses `OPENCODE_API_KEY` only if you set it. It also hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
+- It never reads login files. It uses `OPENCODE_API_KEY` only if you set it, and `GEMINI_API_KEY` only after you agreed in `setup`. It hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
 - Tasks and answers stay in `.delegate/` inside the project, which Git ignores. Delete that folder whenever you like.
 
 `.quotabridgeignore` and the approval window protect the QuotaBridge server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.

@@ -4,8 +4,8 @@
 
 | Kind (`--for`) | Use it for | First choice | When that plan is empty or fails |
 |---|---|---|---|
-| `search` | Find, list, summarize | OpenCode: DeepSeek V4.1 Flash | Codex, Antigravity |
-| `log` | Explain a long log | OpenCode: DeepSeek V4.1 Flash | Codex, Antigravity |
+| `search` | Find, list, summarize | OpenCode: DeepSeek V4.1 Flash | AI Studio: Gemini 3.5 Flash-Lite, then Codex, Antigravity |
+| `log` | Explain a long log | OpenCode: DeepSeek V4.1 Flash | AI Studio: Gemini 3.5 Flash-Lite, then Codex, Antigravity |
 | `review` | Look for bugs | Codex: GPT-6.2 Sol | Antigravity, then OpenCode: Kimi K3.1 Pro |
 | `think` | Hard analysis, a plan | Codex: GPT-6.3 Astra, high effort | Antigravity, then OpenCode: Kimi K3.1 Pro |
 | `edit` | Change code | Codex: GPT-6.2 Sol | Antigravity, then OpenCode: GLM-5.3 |
@@ -43,7 +43,9 @@ GLM-5.3 is not in that list. It solved 69% of the tasks in [DeepSWE](https://dee
 | Review two short files with planted bugs | GPT-6.2 Sol: 11 problems, 21 s. GPT-6.3 Astra: 11, 21 s. GLM-5.4: 11, 182 s. Kimi K3.1 Pro: 9, 99 s. DeepSeek V4 Pro: 9, 57 s. DeepSeek V4.1 Flash: 9, 101 s. GLM-5.3: 8, 38 s |
 | List the environment variables this project reads | DeepSeek V4.1 Flash, GPT-6.2 Sol, and GPT-6 Luna gave the same 22 names, in 51, 37, and 52 s. GLM-5.3 and GLM-5.3-Flash added names that are only set, not read |
 
-That is why finding things goes to the quick model and reviews do not.
+| The same two tasks on AI Studio's free tier | Gemini 3.5 Flash-Lite: 21 of the 22 names in 49 s, but only 4 problems in the review. Gemini 4 Hydrogen: no answer within 150 s in three tries, because Google reported high demand |
+
+That is why finding things goes to the quick models and reviews do not. Gemini 4 Hydrogen is the stronger free model; when it is not overloaded, you can ask for it with `--to aistudio --model gemini-4-hydrogen`.
 
 ## What this does not prove
 
