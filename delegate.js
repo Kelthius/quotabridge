@@ -120,28 +120,35 @@ function commandLine(bin, args) {
   };
 }
 
-/** `giveUp` sees each line of output and may return a reason to stop the program. */
-function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp }) {
+const MAX_OUTPUT = 32 * 1024 * 1024; // characters of an answer; a worker that writes more is stopped
+const MAX_ERRORS = 256 * 1024; // only the end of the error output is ever shown
+
+/**
+ * `giveUp` sees each line of output and may return a reason to stop the program. `keep` picks the lines
+ * worth keeping: these apps also print everything their model reads, which nobody needs afterwards.
+ */
+function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp, keep }) {
   return new Promise((resolve) => {
     let cmd;
     try { cmd = commandLine(bin, args); } catch (e) { resolve({ code: -1, timedOut: false, stdout: '', stderr: e.message }); return; }
     const child = spawn(cmd.file, cmd.args, {
       cwd, env: { ...childEnv(), ...env }, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'], ...cmd.opts
     });
-    const out = [];
-    const err = [];
+    let out = '';
+    let err = '';
     let timedOut = false;
     let gaveUp = '';
     let line = '';
     let stuckTimer;
     const stop = () => {
-      if (IS_WIN) killTree(child.pid);
-      else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+      // Started first, so the time that ending it takes counts as well.
       stuckTimer ||= setTimeout(() => {
         for (const s of [child.stdin, child.stdout, child.stderr]) s.destroy();
         child.unref();
         done(-1, '', child.pid);
       }, STOP_WAIT_MS);
+      if (IS_WIN) killTree(child.pid);
+      else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
     const onSignal = () => { stop(); process.exit(130); };
@@ -152,19 +159,28 @@ function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp })
       clearTimeout(stuckTimer);
       process.removeListener('SIGINT', onSignal);
       process.removeListener('SIGTERM', onSignal);
-      resolve({ code, timedOut, gaveUp, stuck, stdout: Buffer.concat(out).toString('utf8'), stderr: failure || Buffer.concat(err).toString('utf8') });
+      resolve({ code, timedOut, gaveUp, stuck, stdout: out, stderr: failure || err });
     };
+    for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8'); // also joins a letter that was cut in two
     child.stdout.on('data', (d) => {
-      out.push(d);
-      if (!giveUp || gaveUp) return;
+      if (gaveUp) return; // keep reading, or the program could not end
       const lines = (line + d).split('\n');
       line = lines.pop();
-      gaveUp = lines.map(giveUp).find(Boolean) || '';
+      if (keep) out += lines.filter(l => keep.test(l)).map(l => `${l}\n`).join('');
+      else out += d;
+      gaveUp = (giveUp && lines.map(giveUp).find(Boolean)) || '';
+      if (!gaveUp && out.length + line.length > MAX_OUTPUT) gaveUp = 'it wrote far more than an answer, so it was stopped';
       if (gaveUp) stop();
     });
-    child.stderr.on('data', d => err.push(d));
+    child.stderr.on('data', (d) => {
+      err += d;
+      if (err.length > 2 * MAX_ERRORS) err = err.slice(-MAX_ERRORS);
+    });
     child.on('error', e => done(-1, e.message));
-    child.on('close', code => done(code));
+    child.on('close', (code) => {
+      if (keep && keep.test(line)) out += line;
+      done(code);
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
@@ -392,40 +408,55 @@ function isRunning(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
+const STATES = ['running', 'web', 'done', 'failed', 'stopped', 'cancelled'];
+
+/** "unreadable": the folder looks like a task, but QuotaBridge cannot tell what is in it. */
 function readTask(dir, id, full = false) {
   const task = taskAt(dir, id);
   const read = name => { try { return fs.readFileSync(path.join(dir, task.rel, name), 'utf8'); } catch { return ''; } };
+  const hasAnswer = () => { try { return fs.statSync(task.resultFile).size > 0; } catch { return false; } };
   const status = readJsonFile(path.join(dir, task.rel, 'status.json')) || {};
-  const result = read('result.md');
-  let state = String(status.state || '');
+  const ours = STATES.includes(status.state) && !isNaN(Date.parse(status.started)) && fs.existsSync(path.join(dir, task.rel, 'task.md'));
+  let state = ours ? status.state : 'unreadable';
   if (state === 'running' && !isRunning(status.pid)) state = 'stopped';
-  if (!state || state === 'web') state = result ? 'done' : state || 'stopped';
+  if (state === 'web' && hasAnswer()) state = 'done';
   const text = read('task.md');
   return {
     id, state, write: typeof status.write === 'boolean' ? status.write : null, // null: not recorded
     worker: String(status.worker || ''), model: String(status.model || ''), error: String(status.error || ''), files: String(status.files || ''),
-    started: String(status.started || id.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3T$4:$5:$6Z')), seconds: Number(status.seconds) || 0,
+    started: String((ours && status.started) || id.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3T$4:$5:$6Z')), seconds: Number(status.seconds) || 0,
     tokens: status.tokens || null, references: status.references || null,
     task: full ? text : text.trim().split('\n')[0].slice(0, 200),
-    ...(full ? { result } : {})
+    ...(full ? { result: read('result.md') } : {})
   };
 }
 
 function listTasks(dir, limit = 30) {
   let names = [];
   try { names = fs.readdirSync(path.join(dir, WORK_DIR)); } catch {}
-  return names.filter(n => ID_RE.test(n)).sort().reverse().slice(0, limit).map(id => readTask(dir, id));
+  // One folder that cannot be read, or is a link, must not hide all others.
+  return names.filter(n => ID_RE.test(n)).sort().reverse().slice(0, limit).flatMap((id) => { try { return [readTask(dir, id)]; } catch { return []; } });
 }
 
-/** Deletes one task, or every finished one. Running tasks and anything that is not a task stay. */
-function deleteTasks(dir, id) {
-  const all = id ? [id] : listTasks(dir, Infinity).filter(t => !['running', 'web'].includes(t.state)).map(t => t.id);
-  for (const one of all) {
-    const task = taskAt(dir, one);
-    if (readTask(dir, one).state === 'running') throw new Error('This task is still running. Stop it first');
-    fs.rmSync(path.join(dir, task.rel), { recursive: true, force: true, maxRetries: 3 });
+/** Deletes exactly the tasks named. Each is looked at again right before: running and unreadable ones stay. */
+function deleteTasks(dir, ids) {
+  if (!Array.isArray(ids) || !ids.length) throw new UsageError('Name the tasks to delete');
+  for (const id of ids) if (!ID_RE.test(id)) throw new UsageError('A task id looks like 20260131120000-1a2b');
+  const res = { deleted: [], kept: [], failed: [] };
+  for (const id of ids) {
+    try {
+      const from = path.join(dir, taskAt(dir, id).rel);
+      if (!fs.existsSync(from)) continue; // already gone
+      const { state } = readTask(dir, id);
+      if (state === 'running' || state === 'unreadable') { res.kept.push({ id, state }); continue; }
+      // Moved first, which works completely or not at all: no task is left half deleted.
+      const away = path.join(dir, WORK_DIR, `deleted-${id}`);
+      fs.renameSync(from, away);
+      res.deleted.push(id);
+      fs.rmSync(away, { recursive: true, force: true, maxRetries: 3 });
+    } catch (e) { if (!res.deleted.includes(id)) res.failed.push({ id, error: e.message }); }
   }
-  return all;
+  return res;
 }
 
 // --- Recently used projects (offered in the Antigravity panel) ---------------
@@ -558,7 +589,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     res = await runProcess(bin, [
       'exec', '--sandbox', write ? 'workspace-write' : 'read-only', '--skip-git-repo-check', '--color', 'never', '--json',
       ...(model ? ['--model', model] : []), ...(deep ? ['-c', 'model_reasoning_effort=high'] : []), '--output-last-message', `${task.rel}/codex.md`, '-'
-    ], { ...opts, input: task.brief });
+    ], { ...opts, input: task.brief, keep: /"(turn\.completed|turn\.failed|error)"/ });
     try { text = fs.readFileSync(path.join(task.dir, task.rel, 'codex.md'), 'utf8'); } catch {}
     const events = jsonLines(res.stdout);
     const u = events.findLast(e => e.type === 'turn.completed')?.usage;
@@ -571,7 +602,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     try { await needOpenCode2(bin); model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Started without the shared background service, which would not see these settings.
     res = await runProcess(bin, ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'quotabridge', '--model', model],
-      { ...opts, input: task.brief, env: { ...openCodeEnv(write, !hasSecretFiles(task.dir)), ...providerEnv(name) }, giveUp: tooBusy });
+      { ...opts, input: task.brief, env: { ...openCodeEnv(write, !hasSecretFiles(task.dir)), ...providerEnv(name) }, giveUp: tooBusy, keep: /"(text|step_finish|error)"/ });
     const events = jsonLines(res.stdout);
     const answers = events.filter(e => e.type === 'text' && e.part?.text);
     text = answers.filter(e => e.part.messageID === answers.at(-1).part.messageID).map(e => e.part.text).join('\n');

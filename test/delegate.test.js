@@ -8,7 +8,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { chooseModel } = require('../routes');
-const { rankWorkers, parseArgs, goBuckets, openCodeEnv, tooBusy } = require('../delegate');
+const { rankWorkers, parseArgs, goBuckets, openCodeEnv, tooBusy, listTasks, deleteTasks, runProcess } = require('../delegate');
 const { checkGeminiKey } = require('../setup');
 const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../tasks');
 
@@ -641,19 +641,26 @@ test('files with the same name after preparing are all attached', async (t) => {
 });
 
 test('Stop says so when Windows does not end the task', { skip: process.platform !== 'win32' }, async (t) => {
-  const project = setup(t, `setTimeout(() => {}, 14000);`);
+  const project = setup(t, `setTimeout(() => {}, 60000);`);
   const stub = path.join(project.root, 'no-taskkill.js');
   fs.writeFileSync(stub, `const cp = require('child_process'); const real = cp.spawnSync;
-cp.spawnSync = (file, ...rest) => /taskkill/i.test(file) ? { status: 1 } : real(file, ...rest);`);
+cp.spawnSync = (file, ...rest) => /taskkill/i.test(file) ? { status: 1 } : real(file, ...rest);
+const soon = cp.spawn; cp.spawn = (file, ...rest) => /taskkill/i.test(file) && !require('fs').existsSync(${JSON.stringify(path.join(project.root, 'allowed'))}) ? soon(process.execPath, ['-e', '']) : soon(file, ...rest);`);
   const plugin = await connectAs(project, [project.dir], { NODE_OPTIONS: `--require "${stub.replace(/\\/g, '/')}"` });
   const { structuredContent: { task } } = await plugin.call('delegate_edit', { task: 'x', worker: 'codex', wait_seconds: 0 });
   const started = Date.now();
-  const res = await plugin.call('panel_cancel', { id: task.id });
+  const [res, again] = await Promise.all([1, 2].map(() => plugin.call('panel_cancel', { id: task.id })).concat(
+    plugin.call('panel_state').then(r => assert.equal(r.structuredContent.tasks[0].stopping, true, 'the panel still answers while it stops'))));
+  assert.deepEqual(again, res, 'a second click joins the first');
   assert.ok(res.isError);
   assert.match(res.content[0].text, /Stop failed: the task is still running/);
   assert.ok(Date.now() - started < 12000);
   assert.equal((await plugin.call('delegate_result', { id: task.id, wait_seconds: 0 })).structuredContent.task.state, 'running', 'not shown as stopped');
-  await new Promise(r => setTimeout(r, 7000)); // let the worker end by itself
+  assert.ok(fs.existsSync(path.join(project.dir, '.delegate', 'write.lock')), 'nobody else may edit yet');
+  fs.writeFileSync(path.join(project.root, 'allowed'), '');
+  assert.ok(!(await plugin.call('panel_cancel', { id: task.id })).isError, 'trying again works');
+  assert.equal((await plugin.call('delegate_result', { id: task.id, wait_seconds: 0 })).structuredContent.task.state, 'cancelled');
+  assert.ok(!fs.existsSync(path.join(project.dir, '.delegate', 'write.lock')));
 });
 
 test('a project that was closed is no longer allowed, although the panel showed it', async (t) => {
@@ -677,10 +684,12 @@ test('deleting tasks needs the panel, and leaves running tasks and other files',
   const web = (await plugin.call('delegate_web', { task: 'two', files: ['a.txt'] })).structuredContent.task.id;
   const slow = (await plugin.call('delegate_task', { task: 'SLOW', worker: 'codex', wait_seconds: 0 })).structuredContent.task.id;
   fs.writeFileSync(path.join(project.dir, '.delegate', 'my notes.txt'), 'mine');
-  assert.ok((await plugin.call('panel_delete', { key: 'guess' })).isError);
-  assert.equal((await plugin.call('panel_delete', { key })).structuredContent.deleted, 1);
-  assert.match((await plugin.call('panel_delete', { key, id: slow })).content[0].text, /still running/);
-  assert.ok((await plugin.call('panel_delete', { key, id: '../..' })).isError);
+  assert.ok((await plugin.call('panel_delete', { key: 'guess', ids: [web] })).isError);
+  const { ids, active, unreadable } = (await plugin.call('panel_finished')).structuredContent;
+  assert.deepEqual([ids.length, active, unreadable], [1, 2, 0]);
+  for (const bad of [undefined, [], '', [''], ['../..'], [ids[0], null]]) assert.ok((await plugin.call('panel_delete', { key, ids: bad })).isError, `${bad} deletes nothing`);
+  assert.deepEqual((await plugin.call('panel_delete', { key, ids: [...ids, slow] })).structuredContent, { deleted: ids, kept: [{ id: slow, state: 'running' }], failed: [] });
+  assert.deepEqual((await plugin.call('panel_delete', { key, ids })).structuredContent, { deleted: [], kept: [], failed: [] }, 'again is harmless');
   assert.deepEqual(fs.readdirSync(path.join(project.dir, '.delegate')).sort(), ['.gitignore', 'my notes.txt', slow, web].sort());
   await plugin.call('delegate_result', { id: slow, wait_seconds: 20 });
 });
@@ -693,4 +702,108 @@ test('OpenCode 1 never runs, also when a model is named', (t) => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /OpenCode 2 or newer is needed/);
   assert.ok(!fs.existsSync(path.join(dir, 'ran.txt')));
+});
+
+/** Writes a task record the way a released version did. `status` as text is written as it is. */
+function record(dir, n, status, files = {}) {
+  const id = `202601010000${String(n % 60).padStart(2, '0')}-${n.toString(16).padStart(4, '0')}`;
+  const at = path.join(dir, '.delegate', id);
+  fs.mkdirSync(at, { recursive: true });
+  if (status !== undefined) fs.writeFileSync(path.join(at, 'status.json'), typeof status === 'string' ? status : JSON.stringify({ started: '2026-01-01T00:00:00.000Z', pid: 0, ...status }));
+  for (const [name, text] of Object.entries({ 'task.md': 'x', ...files })) if (text !== null) fs.writeFileSync(path.join(at, name), text);
+  return id;
+}
+
+test('only records that are certainly finished are offered for deletion', (t) => {
+  const { dir } = setup(t);
+  const finished = [
+    record(dir, 1, { state: 'done' }, { 'result.md': 'ok' }), record(dir, 2, { state: 'failed', error: 'x' }), record(dir, 3, { state: 'cancelled' }),
+    record(dir, 4, { state: 'running', pid: 999999999 }), // the program is gone: interrupted
+    record(dir, 5, { state: 'web', worker: 'web' }, { 'result.md': 'answered' }),
+    ...Array.from({ length: 40 }, (_, i) => record(dir, 100 + i, { state: 'done' }))
+  ];
+  const stay = [
+    record(dir, 10, { state: 'running', pid: process.pid }), record(dir, 11, { state: 'web', worker: 'web' }),
+    record(dir, 12), record(dir, 13, '{"state": "do'), record(dir, 14, ''), record(dir, 15, '{}'), record(dir, 16, 'null'), record(dir, 17, '"done"'), record(dir, 18, { state: 'new-state' }),
+    record(dir, 19, { state: 'done', started: 'never' }), record(dir, 20, undefined, { 'task.md': null, 'family.jpg': 'photo' }), record(dir, 21, { state: 'done' }, { 'task.md': null })
+  ];
+  for (const name of ['write.lock', 'my notes.txt', '.gitignore']) fs.writeFileSync(path.join(dir, '.delegate', name), '1');
+  const all = listTasks(dir, Infinity);
+  assert.equal(all.length, finished.length + stay.length, 'one damaged record does not hide the others');
+  const state = Object.fromEntries(all.map(x => [x.id, x.state]));
+  assert.deepEqual(stay.map(id => state[id]), ['running', 'web', ...Array(10).fill('unreadable')]);
+  const res = deleteTasks(dir, [...finished, ...stay.filter(id => state[id] !== 'web')]);
+  assert.deepEqual([res.deleted.sort(), res.kept.length, res.failed], [finished.sort(), 11, []]);
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.delegate')).sort(), [...stay, 'write.lock', 'my notes.txt', '.gitignore'].sort());
+  assert.throws(() => deleteTasks(dir, ['']), /task id/);
+  assert.throws(() => deleteTasks(dir, undefined), /Name the tasks/);
+});
+
+test('a task whose file is open elsewhere is kept whole, and the others are deleted', { skip: process.platform !== 'win32' && 'only Windows blocks this' }, async (t) => {
+  const { dir } = setup(t);
+  const [locked, free] = [record(dir, 1, { state: 'done' }, { 'result.md': 'ok' }), record(dir, 2, { state: 'done' })];
+  const holder = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 60000)'], { cwd: path.join(dir, '.delegate', locked) });
+  await new Promise(r => holder.stdout.once('data', r));
+  const res = deleteTasks(dir, [locked, free]);
+  holder.kill();
+  await new Promise(r => holder.once('exit', r));
+  assert.deepEqual([res.deleted, res.failed.map(f => f.id)], [[free], [locked]]);
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.delegate', locked)).sort(), ['result.md', 'status.json', 'task.md']);
+});
+
+test('a worker that writes endlessly does not fill the memory, and a noisy one still answers', async (t) => {
+  const { dir } = setup(t);
+  const node = (code, opts) => runProcess(process.execPath, ['-e', code], { cwd: dir, timeoutMs: 60000, ...opts });
+  const noisy = await node(`
+for (let i = 0; i < 40; i++) process.stdout.write(JSON.stringify({ type: 'tool', text: 'x'.repeat(1e6) }) + '\\n');
+process.stdout.write(JSON.stringify({ type: 'text', part: 'Grüße 👋' }) + '\\n');
+for (let i = 0; i < 30; i++) process.stderr.write('e'.repeat(1e5) + '\\n');
+process.stderr.write('the real reason');`, { keep: /"type":"text"/ });
+  assert.deepEqual(JSON.parse(noisy.stdout), { type: 'text', part: 'Grüße 👋' });
+  assert.ok(noisy.stderr.length < 1e6 && noisy.stderr.endsWith('the real reason'));
+  const endless = await node(`const s = 'y'.repeat(1e6); (function go() { process.stdout.write(s, go); })();`);
+  assert.match(endless.gaveUp, /far more than an answer/);
+  assert.ok(endless.stdout.length < 40e6);
+});
+
+test('only one task waits for a copied answer, also across projects', async (t) => {
+  const project = setup(t);
+  const other = path.join(project.root, 'other');
+  fs.mkdirSync(other);
+  for (const d of [project.dir, other]) fs.writeFileSync(path.join(d, 'a.txt'), 'one');
+  // Stands in for the clipboard: the answer "copied" is whatever this file holds.
+  const clip = path.join(project.root, 'clipboard.txt');
+  const stub = path.join(project.root, 'clipboard.js');
+  fs.writeFileSync(stub, `if (/server\\.js$/.test(process.argv[1] || '')) { const w = require(${JSON.stringify(path.join(__dirname, '..', 'webchat.js'))}); const fs = require('fs');
+w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = ''; try { text = fs.readFileSync(${JSON.stringify(clip)}, 'utf8'); } catch {}
+  if (text === 'EXPIRE') { clearInterval(timer); done(''); } else if (w.isAnswer(text, id)) { clearInterval(timer); done(text); } }, 50); return () => clearInterval(timer); }; }`);
+  const plugin = await connectAs(project, [project.dir, other], { NODE_OPTIONS: `--require "${stub.replace(/\\/g, '/')}"` });
+  const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec((await plugin.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text)[1];
+  const make = async folder => (await plugin.call('panel_web', { folder, task: 'x', files: ['a.txt'] })).structuredContent.task.id;
+  const wait = (folder, id) => plugin.call('panel_web_open', { folder, id, wait: true });
+  const waiting = async folder => (await plugin.call('panel_state', { folder, key })).structuredContent.watching?.id;
+  const state = async (folder, id) => (await plugin.call('delegate_result', { folder, id, wait_seconds: 0 })).structuredContent.task.state;
+  const copy = async (text) => { fs.writeFileSync(clip, text); await new Promise(r => setTimeout(r, 300)); };
+  const [a, b, c] = [await make(project.dir), await make(project.dir), await make(other)];
+  await wait(project.dir, a);
+  assert.equal(await waiting(other), a, 'seen from another project');
+  await wait(other, c);
+  await copy(`old\nQuotaBridge answer ${a}`);
+  assert.deepEqual([await waiting(project.dir), await state(project.dir, a)], [c, 'web'], 'c replaced a');
+  await plugin.call('panel_web_stop');
+  await copy(`late\nQuotaBridge answer ${c}`);
+  assert.deepEqual([await waiting(other), await state(other, c)], [undefined, 'web'], 'nothing is taken after stopping');
+  await wait(other, c);
+  await copy(`now\nQuotaBridge answer ${c}`);
+  assert.deepEqual([await waiting(other), await state(other, c)], [undefined, 'done']);
+  await wait(project.dir, a);
+  await copy('EXPIRE');
+  assert.equal(await waiting(project.dir), undefined);
+  fs.rmSync(clip);
+  await wait(project.dir, a);
+  await plugin.call('panel_web_answer', { folder: project.dir, id: a, answer: 'by hand' });
+  assert.equal(await waiting(project.dir), undefined, 'answered by hand');
+  await wait(project.dir, b);
+  await plugin.call('panel_delete', { folder: project.dir, key, ids: [b] });
+  assert.equal(await waiting(project.dir), undefined, 'deleted');
 });

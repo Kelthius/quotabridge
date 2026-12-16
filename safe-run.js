@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const IS_WIN = process.platform === 'win32';
 const systemFile = (...parts) => path.join(process.env.SystemRoot || 'C:\\Windows', ...parts);
@@ -44,10 +44,13 @@ function git(dir, args) {
   return spawnSync(bin, [...off, args[0], ...extra, ...args.slice(1)], options(dir));
 }
 
+const taskkill = pid => [systemFile('System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }];
 /** Windows only: ends a program and everything it started. Callers check that it really ended. */
-const killTree = pid => spawnSync(systemFile('System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+const killTree = pid => spawnSync(...taskkill(pid));
+/** The same without waiting, so the panel keeps working meanwhile. */
+const killTreeSoon = pid => spawn(...taskkill(pid)).on('error', () => {});
 
-/** The system can refuse to end a program. After this time we say so instead of waiting on. */
+/** The system can refuse to end a program. After this time in total we say so instead of waiting on. */
 const STOP_WAIT_MS = 8000;
 
-module.exports = { git, killTree, systemFile, STOP_WAIT_MS };
+module.exports = { git, killTree, killTreeSoon, systemFile, STOP_WAIT_MS };

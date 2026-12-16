@@ -125,3 +125,11 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - OpenCode 1 is refused also when a task names a model. It would ignore the read-only rules.
    - The panel shows the task form first, works also when the quota check fails, keeps error messages, fits narrow windows, and can delete finished tasks.
    - "Stop" can no longer hang on Windows, and a crash cannot leave a half-written task status.
+21. **`1.0.0-beta.4.1`, Corrections after a Fourth Independent Review:**
+   - A question about deleting tasks ends when you change the project. Before, the second click could delete in the new project. It names the project and the number, and deletes exactly those tasks.
+   - Deleting finished tasks leaves every record alone that cannot be read for certain, such as a damaged one.
+   - A late answer no longer erases the next task you are writing.
+   - "Start" is off when no plan can do the task, and stays on when the quota is only unknown.
+   - The panel shows when it waits for a copied Gemini answer in another project, and can stop that.
+   - "Stop" takes at most 8 seconds in total, and the panel keeps working meanwhile.
+   - A worker that writes endlessly is stopped instead of filling the memory.

@@ -41,7 +41,7 @@ async function openPanel(t) {
   });
   const closing = child => closers.push(() => new Promise((done) => { if (child.exitCode !== null) return done(); child.once('exit', done); child.kill(); }));
   const dirs = {};
-  for (const name of ['bin', 'home', 'A', 'B']) fs.mkdirSync(dirs[name] = path.join(root, name));
+  for (const name of ['bin', 'home', 'A', 'B', 'x/Shop', 'y/Shop']) fs.mkdirSync(dirs[name] = path.join(root, name), { recursive: true });
   // The fake worker writes down where it ran.
   const js = path.join(dirs.bin, 'codex-fake.js');
   fs.writeFileSync(js, `const fs = require('fs'); const a = process.argv; fs.readFileSync(0); fs.appendFileSync('ran.txt', 'x');
@@ -213,11 +213,167 @@ test('the panel keeps errors, shows late Gemini answers, and deletes only after 
   await until(`/One line/.test($('tasks').textContent)`, 'the answer');
 
   await click('clear');
-  await sleep(200);
-  assert.equal(p.tasks(A), 1, 'one click only asks');
+  await until(`$('clear').textContent === 'Delete 1 finished task from A?'`, 'the question');
+  await click('clear');
+  await sleep(500);
+  assert.equal(p.tasks(A), 1, 'a double click only asks');
   await click('clear');
   await until(`!$('empty').hidden`, 'the list is empty');
   assert.equal(p.tasks(A), 0);
   assert.ok(fs.existsSync(path.join(A, '.delegate', '.gitignore')) && fs.existsSync(path.join(A, 'a.txt')));
   assert.deepEqual(p.problems, []);
+});
+
+/** A finished task, as the plugin writes it. */
+function finished(dir, n) {
+  const at = path.join(dir, '.delegate', `20260101000000-${n.toString(16).padStart(4, '0')}`);
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, 'status.json'), JSON.stringify({ state: 'done', started: '2026-01-01T00:00:00Z', worker: 'codex', write: false }));
+  fs.writeFileSync(path.join(at, 'task.md'), `old task ${n}`);
+  fs.writeFileSync(path.join(at, 'result.md'), 'old answer');
+}
+
+test('a deletion you confirm never reaches another project', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, B, inPanel, until, set, click } = p;
+  const [X, Y] = [p['x/Shop'], p['y/Shop']];
+  await p.slow('');
+  for (const dir of [A, B, X, Y]) for (let n = 0; n < (dir === A ? 35 : 2); n++) finished(dir, n);
+  fs.mkdirSync(path.join(A, '.delegate', '20260101000000-ffff')); // not ours
+  const label = () => inPanel(`return $('clear').textContent`);
+  const pick = async (dir) => {
+    await inPanel(`if ([...$('folder').options].some(o => o.value === ${JSON.stringify(dir)})) return; $('folder').append(el('option', { value: ${JSON.stringify(dir)} }))`);
+    await set('folder', dir);
+  };
+  const go = async (dir) => {
+    await pick(dir);
+    await until(`folder === ${JSON.stringify(dir)} && last && !$('clear').disabled && !$('clear').hidden`, `${dir} is shown`);
+  };
+  const ask = async () => { await click('clear'); await until(`$('clear').textContent.startsWith('Delete ') && $('clear').textContent.endsWith('?') || $('clear').textContent.includes('older')`, 'the question'); };
+  const counts = () => [A, B, X, Y].map(p.tasks);
+  const all = counts();
+  await go(A);
+
+  await ask();
+  assert.equal(await label(), 'Delete 35 finished tasks from A? 6 of them are older than this list.');
+  await sleep(450);
+  await go(B);
+  assert.equal(await label(), 'Delete finished tasks', 'the question does not move to B');
+  await click('clear');
+  await sleep(700);
+  await go(A); // and back, with B's question open
+  await click('clear');
+  await sleep(700);
+  await set('folder', '');
+  assert.deepEqual(await inPanel(`return [$('clear').textContent, $('clear').disabled]`), ['Delete finished tasks', true], 'no deletion while another folder is chosen');
+  await click('keepFolder');
+  // The question is still on its way when the project changes.
+  await p.slow('panel_finished', 600);
+  await click('clear');
+  await pick(B);
+  await sleep(1100);
+  await p.slow('');
+  assert.equal(await label(), 'Delete finished tasks');
+  await ask();
+  await sleep(6300);
+  assert.equal(await label(), 'Delete finished tasks', 'the question ends by itself');
+  assert.deepEqual(counts(), all, 'nothing was deleted so far');
+
+  // Confirmed in X, answered after switching to Y, which has the same name.
+  await go(Y);
+  await go(X);
+  await ask();
+  assert.match(await label(), /^Delete 2 finished tasks from x\/Shop\?$/);
+  finished(X, 99); // finished after the question, so not part of it
+  await inPanel('return poll()');
+  await sleep(450);
+  await p.slow('panel_delete', 700);
+  await click('clear');
+  await pick(Y);
+  await sleep(1300);
+  assert.deepEqual(counts(), [all[0], all[1], 1, 2]);
+  assert.deepEqual(await inPanel(`return [folder, $('cleared').textContent, last.tasks.length]`), [Y, '', 2]);
+  await p.slow('');
+  await go(A);
+  await ask();
+  await sleep(450);
+  await click('clear');
+  await until(`/Deleted 35 finished tasks. Kept 1 that cannot be read/.test($('cleared').textContent)`, 'the result');
+  assert.equal(p.tasks(A), 1);
+  assert.deepEqual(p.problems, []);
+});
+
+test('a late answer never erases what you write next', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, B, inPanel, until, set, click } = p;
+  await p.slow('');
+  await until(`!$('startButton').disabled && $('worker').options.length > 3`, 'ready');
+  await set('worker', 'codex');
+  const form = () => inPanel(`return [$('task').value, $('kind').value, $('worker').value, $('log').value, folder]`);
+  await p.slow('delegate_', 1000);
+  await set('task', 'first');
+  await click('startButton');
+  await inPanel(`const o = [...$('folder').options].some(o => o.value === ${JSON.stringify(B)}); if (!o) $('folder').append(el('option', { value: ${JSON.stringify(B)} }))`);
+  await inPanel(`call('panel_state', { key: PANEL_KEY, choose: true, folder: ${JSON.stringify(B)} })`);
+  await set('folder', B);
+  await set('task', 'second draft');
+  await set('kind', 'edit');
+  await until(`!starting`, 'the first start is answered');
+  assert.deepEqual(await form(), ['second draft', 'edit', 'codex', '', B]);
+  assert.match(await inPanel(`return $('formNote').textContent`), /^Started in A\./);
+  assert.deepEqual([p.tasks(A), p.tasks(B)], [1, 0]);
+  assert.equal(await inPanel(`return last.tasks.length`), 0, 'not shown in B');
+
+  // The same project, and only another field changed.
+  await set('kind', 'search');
+  await set('task', 'third');
+  await click('startButton');
+  await set('worker', 'auto');
+  await until(`!starting`, 'answered');
+  assert.equal((await form())[0], 'third', 'something changed, so it stays');
+  await set('worker', 'codex');
+  await click('startButton');
+  await click('startButton');
+  await until(`!starting && $('task').value === ''`, 'an unchanged form is emptied');
+  assert.equal(p.tasks(B), 2);
+
+  // A refused start keeps everything.
+  await set('kind', 'log');
+  await set('log', 'missing.log');
+  await set('task', 'why?');
+  await click('startButton');
+  await until(`!starting && !$('problem').hidden`, 'refused');
+  assert.deepEqual((await form()).slice(0, 4), ['why?', 'log', 'codex', 'missing.log']);
+  assert.deepEqual(p.problems, []);
+});
+
+test('Start is off only when it is certain that no plan can do it', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { inPanel, until, set } = p;
+  await p.slow('');
+  await until(`!$('startButton').disabled && $('worker').options.length > 3`, 'ready');
+  const ready = async (orders, off = []) => {
+    const workers = ['gemini', 'codex'].map(name => ({ name, installed: !off.includes(name), note: 'x', limits: [] }));
+    await inPanel(`drawQuota(${JSON.stringify({ workers, orders })})`);
+    return inPanel(`return !$('startButton').disabled`);
+  };
+  const some = { search: ['codex'], edit: [], review: [], log: [], think: [], design: [] };
+  await set('worker', 'auto');
+  assert.equal(await ready(some), true);
+  await set('kind', 'edit');
+  assert.match(await inPanel(`return $('startButton').disabled && $('target').textContent`), /No plan is available/);
+  await set('worker', 'codex');
+  assert.equal(await ready(some), true, 'a plan you name may still try');
+  assert.equal(await ready(some, ['codex']), false);
+  assert.deepEqual(await inPanel(`return [$('worker').value, $('target').textContent]`), ['codex', 'This plan is not available. Choose another one.']);
+  await set('kind', 'search');
+  await set('worker', 'web');
+  assert.equal(await ready({ ...some, search: [] }), true, 'Gemini web needs no plan here');
+  await set('worker', 'auto');
+  assert.equal(await ready({ ...some, search: [] }), false);
+  await inPanel(`const real = call; call = async () => { throw new Error('offline'); }; return loadQuota(true).then(() => { call = real; })`);
+  assert.deepEqual(await inPanel(`return [$('startButton').disabled, /offline/.test($('left').textContent)]`), [false, true], 'unknown is not empty');
 });

@@ -17,7 +17,7 @@ const { fileURLToPath } = require('url');
 const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
 const core = require(path.join(APP_DIR, 'delegate.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
-const { killTree, STOP_WAIT_MS } = require(path.join(APP_DIR, 'safe-run.js'));
+const { killTreeSoon, STOP_WAIT_MS } = require(path.join(APP_DIR, 'safe-run.js'));
 const webchat = require(path.join(APP_DIR, 'webchat.js'));
 
 const { KINDS } = require(path.join(APP_DIR, 'routes.js'));
@@ -34,7 +34,7 @@ const children = new Map(); // task id -> running process
 let roots = [];
 const chosen = new Set(); // folders the user picked in the panel
 const PANEL_KEY = crypto.randomBytes(16).toString('hex'); // only the panel gets it, so a chat cannot choose a folder
-let watch = null; // { id, stop }: waiting for you to copy the answer in Gemini
+let watch = null; // { id, dir, stop }: waiting for you to copy the answer in Gemini
 
 class InputError extends Error {}
 
@@ -106,11 +106,17 @@ function startTask({ folder, task, worker, kind }, write, make) {
   return { dir, id: record.id };
 }
 
-async function cancelTask(id) {
+/** Clicking Stop again joins the attempt that is under way. After a failed one, it tries again. */
+function cancelTask(id) {
   const child = children.get(id);
   if (!child) throw new InputError('This task was not started from this window, or it has already finished');
+  child.stopping ||= stopChild(child).finally(() => { child.stopping = null; });
+  return child.stopping;
+}
+
+async function stopChild(child) {
   child.cancelled = true;
-  if (process.platform === 'win32') killTree(child.pid);
+  if (process.platform === 'win32') killTreeSoon(child.pid);
   else child.kill('SIGTERM'); // quotabridge.js then stops its worker
   let timer;
   const late = new Promise((resolve) => { timer = setTimeout(resolve, STOP_WAIT_MS, true); });
@@ -133,6 +139,7 @@ async function waitForTask(dir, id, seconds) {
 
 function describeTask(t) {
   const who = `${t.worker || 'no worker yet'}${t.model ? ` (${t.model})` : ''}`;
+  if (t.state === 'unreadable') return `The record of task ${t.id} cannot be read. Look at the folder .delegate/${t.id} in the project.`;
   if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
   if (t.state === 'web') return `Task ${t.id} waits for the user. In the QuotaBridge panel they copy it into Gemini, and the answer comes back when they copy it there. Ask them to tell you when it is done, then call delegate_result with this id.`;
   const parts = [t.worker === 'web' ? `Task ${t.id}: answered in a web chat.` : `Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
@@ -146,14 +153,22 @@ function describeTask(t) {
 const taskAnswer = (folder, t) => ({
   content: [{ type: 'text', text: describeTask(t) }],
   structuredContent: { folder, task: t },
-  ...(['failed', 'stopped'].includes(t.state) ? { isError: true } : {})
+  ...(['failed', 'stopped', 'unreadable'].includes(t.state) ? { isError: true } : {})
 });
 
 // --- Overview ----------------------------------------------------------------
 
+function stopWatch() { watch?.stop(); watch = null; }
+
+/** The one task whose answer is waited for. It may belong to another project than the one shown. */
+function watching() {
+  try { if (watch && core.readTask(watch.dir, watch.id).state !== 'web') stopWatch(); } catch { stopWatch(); } // answered or deleted elsewhere
+  return watch && { id: watch.id, folder: watch.dir };
+}
+
 let overview = null; // { at, promise }
 function getOverview(refresh) {
-  if (refresh || !overview || Date.now() - overview.at > 60000) overview = { at: Date.now(), promise: core.getOverview([]) };
+  if (refresh || !overview || Date.now() - overview.at > 60000) overview = { at: Date.now(), promise: core.getOverview() };
   return overview.promise;
 }
 
@@ -167,10 +182,10 @@ function folderState(folder, { fromPanel = false, choose = false } = {}) {
     try {
       if (fromPanel && choose) chosen.add(projectFolder(current));
       current = openFolder(current);
-      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), watching: watch?.id === t.id }));
+      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), stopping: !!children.get(t.id)?.stopping }));
     } catch (e) { problem = e.message; current = ''; }
   }
-  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? recent : [])])], tasks };
+  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? [...chosen, ...recent] : [])])], tasks, watching: fromPanel ? watching() : null };
 }
 
 // --- Tools -------------------------------------------------------------------
@@ -373,14 +388,21 @@ const TOOLS = [
       if (open === 'files') webchat.openOnDesktop(core.uploadsOf(dir, id).folder);
       if (open === 'app' && webchat.geminiApp()) webchat.openOnDesktop(webchat.geminiApp());
       if (wait !== undefined) {
-        watch?.stop();
-        watch = wait ? { id, stop: webchat.watchForAnswer(id, (answer) => {
+        stopWatch();
+        if (wait) watch = { id, dir, stop: webchat.watchForAnswer(id, (answer) => {
           watch = null;
           try { if (answer && core.readTask(dir, id).state === 'web') core.saveAnswer(dir, id, answer); } catch {} // the user can still paste it
-        }) } : null;
+        }) };
       }
       return { content: [{ type: 'text', text: 'Opened' }], structuredContent: { watching: !!watch } };
     }
+  },
+  {
+    name: 'panel_web_stop',
+    description: 'For the QuotaBridge panel: stops waiting for a copied answer, whichever project it is for.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: appOnly,
+    async run() { stopWatch(); return { content: [{ type: 'text', text: 'Stopped waiting' }] }; }
   },
   {
     name: 'panel_web_answer',
@@ -389,22 +411,37 @@ const TOOLS = [
     _meta: appOnly,
     async run({ folder, id, answer }) {
       const dir = openFolder(folder);
-      if (watch?.id === id) { watch.stop(); watch = null; }
+      if (watch?.id === id) stopWatch();
       core.saveAnswer(dir, id, String(answer));
       return taskAnswer(dir, core.readTask(dir, id, true));
     }
   },
   {
-    name: 'panel_delete',
-    description: 'For the QuotaBridge panel: deletes one task, or all finished ones, with their answers.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, id: { type: 'string' } }, required: ['key'], additionalProperties: false },
+    name: 'panel_finished',
+    description: 'For the QuotaBridge panel: the ids of all finished tasks, also those too old for the list.',
+    inputSchema: { type: 'object', properties: { folder: folderInput }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder, key, id }) {
+    async run({ folder }) {
+      const all = core.listTasks(openFolder(folder), Infinity);
+      const count = (...states) => all.filter(t => states.includes(t.state)).length;
+      return {
+        content: [{ type: 'text', text: 'Finished tasks' }],
+        structuredContent: { ids: all.filter(t => !['running', 'web', 'unreadable'].includes(t.state)).map(t => t.id), active: count('running', 'web'), unreadable: count('unreadable') }
+      };
+    }
+  },
+  {
+    name: 'panel_delete',
+    description: 'For the QuotaBridge panel: deletes exactly the tasks the user confirmed, with their answers.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, ids: { type: 'array', items: { type: 'string' }, minItems: 1 } }, required: ['folder', 'key', 'ids'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ folder, key, ids }) {
       if (key !== PANEL_KEY) throw new InputError('Only the QuotaBridge panel can delete tasks. Close it and open it again');
       const dir = openFolder(folder);
-      const deleted = core.deleteTasks(dir, id);
-      if (watch && deleted.includes(watch.id)) { watch.stop(); watch = null; }
-      return { content: [{ type: 'text', text: `Deleted ${deleted.length}` }], structuredContent: { deleted: deleted.length } };
+      const res = core.deleteTasks(dir, ids);
+      if (watch && res.deleted.includes(watch.id)) stopWatch();
+      return { content: [{ type: 'text', text: `Deleted ${res.deleted.length}` }], structuredContent: res };
     }
   },
   {
