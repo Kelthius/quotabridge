@@ -280,7 +280,7 @@ Inspect it with:
 tail -n 20 ~/.quotabridge/audit.jsonl
 ```
 
-> With `--confirm-writes`, changes are denied after 2 minutes when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
+> With `--confirm-writes`, changes are denied after 50 seconds when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
 
 ---
 

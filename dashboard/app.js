@@ -3951,7 +3951,7 @@ function pendingApprovalAlert(d){
     title: '(' + count + ') Approval needed: ' + what + ' — QuotaBridge',
     body: oauth.length
       ? 'An AI client wants to sign in. Check the code in the dashboard.'
-      : tools[0].tool + ' is waiting for your approval. It is denied automatically after 2 minutes.'
+      : tools[0].tool + ' is waiting for your approval. It is denied automatically after 50 seconds, and the AI can ask again.'
   };
 }
 const DESKTOP_ALERTS_KEY = 'qb-desktop-alerts';

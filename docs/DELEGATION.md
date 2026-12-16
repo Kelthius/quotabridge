@@ -230,7 +230,7 @@ A free Cloudflare address changes when the tunnel restarts, and then you must co
    node /path/to/quotabridge/quotabridge.js web "Review src/login.js for bugs. List path:line and the problem."
    ```
 2. Paste the printed text into the web chat. In Gemini, type `@` first and pick the app.
-3. Keep the dashboard open and approve the write of `result.md`. Each approval expires after 2 minutes.
+3. Keep the dashboard open and approve the write of `result.md`. Each request expires after 50 seconds, because web AIs do not wait much longer. Tell the AI to try again if you missed it.
 4. When the chat says "done", print the answer with the command shown in step 1:
    ```bash
    node /path/to/quotabridge/quotabridge.js collect <id>

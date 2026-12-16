@@ -14,6 +14,13 @@ const { formatBytesShort, safePrefix, sanitizeFsError } = require('../shared/out
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
+/** Turns -50 into the line where the last 50 lines begin. A final line break is not a line. */
+function fromEnd(line, lines) {
+  const n = Math.floor(Number(line));
+  if (line == null || !(n < 0)) return line;
+  return Math.max(1, lines.length - (lines.at(-1) === '' ? 1 : 0) + n + 1);
+}
+
 /** The picture itself for AIs that can see, or null if the content is not what the name says. */
 async function readImage(abs) {
   const { size } = await fs.promises.stat(abs);
@@ -52,7 +59,7 @@ const tools = [
         type: 'object',
         properties: {
           path: { type: 'string', minLength: 1, description: 'Relative path to the file inside the project folder.' },
-          start_line: { type: 'number', description: 'Optional 1-based starting line number (inclusive).' },
+          start_line: { type: 'number', description: 'Optional 1-based starting line number (inclusive). Negative counts from the end: -50 reads the last 50 lines, for example of a log.' },
           end_line: { type: 'number', description: 'Optional 1-based ending line number (inclusive; must be >= start_line).' }
         },
         required: ['path']
@@ -82,7 +89,7 @@ const tools = [
           return n;
         };
         const ranged = start_line !== undefined || end_line !== undefined;
-        const start = parseLineNum(start_line, 1);
+        const start = parseLineNum(fromEnd(start_line, lines), 1);
         const rawEnd = parseLineNum(end_line, total);
         if (rawEnd < start) throw new Error('end_line must be >= start_line');
         if (start > total) {
@@ -189,7 +196,7 @@ const tools = [
               type: 'object',
               properties: {
                 path: { type: 'string', minLength: 1, description: 'Relative file path inside the project.' },
-                start_line: { type: 'number', description: 'Optional 1-based start line (inclusive).' },
+                start_line: { type: 'number', description: 'Optional 1-based start line (inclusive); -50 reads the last 50 lines.' },
                 end_line: { type: 'number', description: 'Optional 1-based end line (inclusive).' }
               },
               required: ['path']
@@ -263,7 +270,7 @@ const tools = [
               fileCache.set(cacheKey, cached);
             }
             const { rel, lines, total } = cached;
-            const start = item.start_line != null ? Math.max(1, Math.floor(Number(item.start_line)) || 1) : 1;
+            const start = item.start_line != null ? Math.max(1, Math.floor(Number(fromEnd(item.start_line, lines))) || 1) : 1;
             const ranged = item.start_line != null || item.end_line != null;
             if (item.end_line != null) {
               const rawEndCheck = Math.floor(Number(item.end_line));

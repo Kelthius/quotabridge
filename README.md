@@ -62,6 +62,17 @@ node quotabridge.js setup
 
 It checks your apps, offers the optional Google extras, adds `/delegate` to the app you work in, and runs one small test. It asks before every change and never asks for a key or password.
 
+<details>
+<summary><strong>Or let Antigravity do steps 1 and 2 for you</strong></summary>
+
+Paste this into an Antigravity chat and approve what it wants to run. You still sign in yourself.
+
+```text
+Download https://github.com/Kelthius/quotabridge to my home folder and set it up for Antigravity on this computer. Follow its AGENTS.md exactly.
+```
+
+</details>
+
 **3. Restart that app and hand over a task.**
 
 ```text
@@ -313,4 +324,4 @@ node --test --test-concurrency=2 test/*.test.js
 
 ## Credits and License
 
-QuotaBridge is a modified version of [`doc-shashank/easy-mcp`](https://github.com/doc-shashank/easy-mcp) `v2.7.1` by Anh Phong. Both are under the [MIT License](LICENSE). QuotaBridge is independent and is not affiliated with Easy MCP, Google, OpenAI, or Anthropic.
+QuotaBridge is a modified version of [`doc-shashank/easy-mcp`](https://github.com/doc-shashank/easy-mcp) `v2.7.1` by Anh Phong. Both are under the [MIT License](LICENSE). Some ideas, such as the picture of the layers and the step cards, were inspired by [FxckMcp](https://github.com/zackruce/fxckmcp). QuotaBridge is independent and is not affiliated with Easy MCP, Google, OpenAI, or Anthropic.

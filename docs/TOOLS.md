@@ -26,6 +26,7 @@
 
 - **4-pass `edit_file` & atomic `edit_files`:** Exact, CRLF-normalized, trailing-whitespace, and uniform leading-indentation-delta matching (preserving file indentation), plus line-range mode with automatic line-offset shifting and unified 1-click Undo snapshots.
 - **Images:** `read_file` shows PNG, JPEG, GIF, and WebP files up to 4 MB as pictures.
+- **End of a file:** `start_line: -50` reads the last 50 lines, for example of a log.
 - **Context-safe reading:** Compact `N|line` output with 350-line / 25 KB default cap (`read_file`) and 60 KB total budget (`read_files`).
 - **Mandatory auto-detach:** All command-running tools clamp `detach_after_ms` to `100–25000` ms (default `10000` ms; cannot be disabled) and detach into `background_job`.
 - **Graceful duplicate coalescing:** Identical in-flight commands coalesce to the active `jobId`; identical commands repeated within 8s return the cached result (`[Deduplicated]`, bypassable with `force: true`).

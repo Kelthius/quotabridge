@@ -268,7 +268,9 @@ function describeArguments(args, redact) {
   };
 }
 
-function createApprovalGate({ timeoutMs = 120000, maxPending = 20, onChange = null, redact = null } = {}) {
+// Web AIs stop waiting after about a minute. Answering earlier means that a late click can never
+// change a file after the AI has already reported a failure or tried again.
+function createApprovalGate({ timeoutMs = 50000, maxPending = 20, onChange = null, redact = null } = {}) {
   const pending = new Map(); // id -> { record, resolve, timer, cleanupSignal }
 
   function notify() {
@@ -310,7 +312,7 @@ function createApprovalGate({ timeoutMs = 120000, maxPending = 20, onChange = nu
       };
 
       const timer = setTimeout(() => {
-        finish({ approved: false, reason: 'Approval timed out waiting for user confirmation in QuotaBridge dashboard' });
+        finish({ approved: false, reason: 'Approval timed out: the user did not answer in the QuotaBridge dashboard, so nothing was done. Ask them to open it and tell you when they are ready, then call this tool again' });
       }, timeoutMs);
       // Deliberately ref'd: the approval timeout may be the only handle
       // keeping the awaited requestApproval() Promise (and its MCP request)

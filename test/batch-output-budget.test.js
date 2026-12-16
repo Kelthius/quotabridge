@@ -125,6 +125,17 @@ test('batch enforces the default and maximum budgets with ranged reads', async t
   }
 });
 
+test('a negative start_line reads the end of a file', async t => {
+  const registry = workspace(t, { 'long.log': Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join('\r\n') + '\r\n' });
+  const tail = (await registry.callToolDetailed('read_file', { path: 'long.log', start_line: -2 })).text;
+  assert.match(tail, /499\|line 499\n500\|line 500/);
+  assert.doesNotMatch(tail, /498\|/);
+  assert.match((await registry.callToolDetailed('read_file', { path: 'long.log', start_line: -9999, end_line: 1 })).text, /1\|line 1$/);
+  const many = (await registry.callToolDetailed('read_files', { ranges: [{ path: 'long.log', start_line: -1 }] })).text;
+  assert.match(many, /500\|line 500/);
+  assert.doesNotMatch(many, /499\|/);
+});
+
 test('read_file shows real images, and treats a wrongly named file as text', async t => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const registry = workspace(t, { 'fake.png': 'just text', 'dot.png': png });
