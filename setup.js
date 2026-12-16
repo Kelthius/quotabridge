@@ -184,7 +184,7 @@ async function setup(args) {
 
     const script = path.join(__dirname, 'quotabridge.js');
     say('', 'Done. Next:', ...(choices.includes(picked) ? [`- Restart ${picked === 'antigravity' ? 'Antigravity' : 'the app'}, then type: /delegate find every place that reads the config file`] : []),
-      '- See your quota, and use your Gemini web quota too. Open the panel:', `  node "${script}" panel "path to your project"`);
+      '- See your quota, and use your Gemini web quota too. Open the panel:', process.platform === 'win32' ? '  double-click panel.bat in the QuotaBridge folder' : `  node "${script}" panel "path to your project"`);
     return 0;
   } finally { rl.close(); }
 }

@@ -542,3 +542,22 @@ test('--version, the plugin, and the panel show the same version', () => {
   assert.equal(require('../antigravity/plugin.json').version, version);
   assert.ok(fs.readFileSync(path.join(root, 'antigravity', 'panel.html'), 'utf8').includes(`version: '${version}'`));
 });
+
+test('panel --ask takes a dragged folder, and then offers it again', async (t) => {
+  const { dir, env, closers } = setup(t);
+  const project = path.join(dir, 'my project & more');
+  fs.mkdirSync(project);
+  const open = async (typed) => {
+    const child = spawn(process.execPath, [SCRIPT, 'panel', '--ask', '--no-open'], { cwd: dir, env });
+    closers.push(() => new Promise((done) => { if (child.exitCode !== null) return done(); child.once('exit', done); child.kill(); }));
+    let out = '';
+    const ready = new Promise((resolve) => child.stdout.on('data', (d) => { out += d; if (/127\.0\.0\.1:\d+\//.test(out)) resolve(); }));
+    child.stdin.write(typed);
+    await ready;
+    return out;
+  };
+  const dragged = process.platform === 'win32' ? `"${project}"` : project.replace(/([ &])/g, '\\$1');
+  const first = await open(`nowhere\n${dragged}\n`);
+  assert.match(first, /Not a folder: nowhere/);
+  assert.ok((await open('\n')).includes(`only Enter: ${project}`));
+});

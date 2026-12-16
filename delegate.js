@@ -801,12 +801,36 @@ function parseArgs(argv) {
   return { opts, words };
 }
 
+/** For panel.bat: asks for the project folder. Enter takes the last one. */
+async function askForProject() {
+  const [last] = recentProjects();
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    rl.setPrompt(`Drag your project folder into this window and press Enter${last ? `\n(only Enter: ${last})` : ''}\n> `);
+    rl.prompt();
+    for await (const line of rl) {
+      // Windows puts quotes around a path with spaces, macOS puts a backslash before each space.
+      let folder = line.trim().replace(/^(["'])(.*)\1$/, '$2');
+      if (process.platform !== 'win32') folder = folder.replace(/\\(.)/g, '$1');
+      folder ||= last || '';
+      if (folder && fs.existsSync(folder) && fs.statSync(folder).isDirectory()) {
+        rememberProject(path.resolve(folder));
+        console.log('\nThe panel opens in your browser. Keep this window open while you use it.');
+        return folder;
+      }
+      console.log(folder ? `Not a folder: ${folder}` : 'Please name a folder.');
+      rl.prompt();
+    }
+    throw new Error('No folder was chosen');
+  } finally { rl.close(); }
+}
+
 async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') { console.log(HELP); return 0; }
   if (command === 'panel') {
-    const folder = rest.find(a => !a.startsWith('--'));
-    if (rest.some(a => a.startsWith('--') && a !== '--no-open') || (folder && !fs.existsSync(folder))) throw new UsageError('panel takes a project folder and --no-open');
+    const folder = rest.includes('--ask') ? await askForProject() : rest.find(a => !a.startsWith('--'));
+    if (rest.some(a => a.startsWith('--') && a !== '--no-open' && a !== '--ask') || (folder && !fs.existsSync(folder))) throw new UsageError('panel takes a project folder and --no-open');
     return (await require('./panel').startPanel({ folder: path.resolve(folder || '.'), open: !rest.includes('--no-open') })).closed;
   }
   if (command === 'setup') return require('./setup').setup(rest);

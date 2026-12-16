@@ -56,6 +56,10 @@ Then run `agy` once and sign in. [OpenCode](https://opencode.ai/download) is opt
 
 **2. Download QuotaBridge and start the guided setup.**
 
+On Windows: [download QuotaBridge.zip](https://github.com/Kelthius/quotabridge/releases/latest/download/QuotaBridge.zip), right-click it and choose **Extract All**, put the folder where it can stay, and double-click `setup.bat`.
+
+On macOS and Linux, or if you prefer Git:
+
 ```bash
 git clone https://github.com/Kelthius/quotabridge.git
 cd quotabridge
@@ -81,7 +85,7 @@ Download https://github.com/Kelthius/quotabridge to my home folder and set it up
 /delegate find every place that reads the config file and list which ones ignore errors
 ```
 
-**Prefer buttons?** Open the panel in your browser. It shows what is left, runs tasks, and prepares tasks for Gemini web:
+**Prefer buttons?** Open the panel in your browser. It shows what is left, runs tasks, and prepares tasks for Gemini web. On Windows, double-click `panel.bat`. Or:
 
 ```bash
 node quotabridge.js panel /path/to/your/project
@@ -327,7 +331,7 @@ Did something not work, or did it work on an untested part? Please [open an issu
 
 ### Update
 
-In the `quotabridge` folder, run `git pull`, then `node quotabridge.js install antigravity` (or your app), and restart that app. `node quotabridge.js --version` shows your version.
+With the ZIP, download the new one, replace the folder, and run `setup.bat` again. With Git, run `git pull` in the `quotabridge` folder, then `node quotabridge.js install antigravity` (or your app), and restart that app. `node quotabridge.js --version` shows your version.
 
 ---
 

@@ -13,7 +13,7 @@ For people with a Google AI Pro or Ultra plan who work in Antigravity. Setting i
 
 ## 2. Open the panel
 
-In the Antigravity desktop app, open **Plugins → QuotaBridge**. Or open it in your browser:
+In the Antigravity desktop app, open **Plugins → QuotaBridge**. Or open it in your browser. On Windows, double-click `panel.bat` in the QuotaBridge folder. Otherwise:
 
 ```bash
 node /path/to/quotabridge/quotabridge.js panel /path/to/your/project
@@ -71,6 +71,14 @@ No copying: you chat in the browser, and the AI reads and edits the files itself
 This opens a public address to your project, protected by your approval. It changes at every start. For a permanent one, use [Tailscale Funnel](TUTORIAL.md#tailscale-funnel-setup-persistent-url).
 
 ## Questions
+
+### My Antigravity limit is used up. Can I keep working?
+
+Yes, in most cases. The panel opens in your browser and needs no Antigravity quota itself.
+
+1. **The other group in Antigravity.** If the Gemini models are empty, the Claude and GPT models may still have quota, and the other way round. Automatic takes care of it.
+2. **Gemini web.** It has its own limit. It can explain, find bugs, plan, and write code for the files you send. You put the code into your project yourself. Only with the [direct connection](#5-or-let-a-web-ai-work-in-your-project-directly) does it change the files itself.
+3. **Another plan or a free key.** Codex, Claude Code, or OpenCode can also change files. Google AI Studio has a free daily limit.
 
 ### How much Gemini web quota is left?
 

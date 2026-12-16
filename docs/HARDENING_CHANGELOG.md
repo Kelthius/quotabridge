@@ -109,3 +109,6 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - The approval window can allow all normal edits from one AI in the current project, until QuotaBridge stops. Everything riskier still asks.
 17. **First Beta, `1.0.0-beta.1`:**
    - `--version`, update steps, and a table of what is tested and what is not.
+18. **`1.0.0-beta.2`, a Download for Windows:**
+   - `setup.bat` and `panel.bat` start the setup and the panel with a double-click. They replace `quotabridge.bat`, which opened a public address at once.
+   - The macOS workflow was removed. It passed once, on 16 December 2026.
