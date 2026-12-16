@@ -188,6 +188,7 @@
     display: flex;
     flex-direction: column;
   }
+  .security-card { container-type: inline-size; }
   .security-card .telemetry-row {
     margin-top: auto;
     padding-top: 14px;
@@ -1689,8 +1690,12 @@
   .switch input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
   aside:focus, [role=dialog]:focus, [role=alertdialog]:focus { outline: none; }
 
-  /* A phone has room for two numbers next to each other. Last in the file, so it wins. */
-  @media (max-width: 480px) { .telemetry-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
+  /* The card also gets narrow when the dashboard switches to two columns. */
+  @container (max-width: 440px) {
+    .telemetry-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .telemetry-col { padding-inline: 4px; overflow-wrap: anywhere; }
+    .telemetry-col:nth-child(even) { border-right: 0; }
+  }
   @media (forced-colors: active) {
     .logo-mk, .hero-subtitle .glow-text { background: none; -webkit-text-fill-color: CanvasText; color: CanvasText; filter: none; }
     .tun-btn.active, .btn-primary, .term-filter.active { outline: 2px solid Highlight; outline-offset: -2px; }

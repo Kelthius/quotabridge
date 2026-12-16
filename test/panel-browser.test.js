@@ -1129,6 +1129,10 @@ test('the dashboard fits phones, tablets, and small laptops', { skip }, async (t
       assert.deepEqual(wide, [], `${what} at ${w}×${h}`);
     };
     await fits('the page');
+    // At tablet widths the two-column layout makes this card narrower than on many phones.
+    assert.deepEqual(await run(`const row = document.querySelector('.telemetry-row');
+      return [...row.children].filter(c => c.getBoundingClientRect().right > row.getBoundingClientRect().right + 1
+        || c.scrollWidth > c.clientWidth + 1).map(c => c.innerText);`), [], `all counters fit their card at ${w}px`);
     // Everything for connecting can be reached and is not covered by something else.
     for (const id of ['mcpUrl', 'copyLinkBtn', 'linkModeUrlOnly', 'linkModeWithToken', 'tunCloudflare', 'tunFunnel', 'restartQuickBtn', 'restartFullBtn', 'projectPath', 'pickBtn']) {
       assert.equal(await run(`const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = b.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

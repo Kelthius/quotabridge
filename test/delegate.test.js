@@ -944,7 +944,8 @@ w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = 
   assert.deepEqual([open.watching.id, open.replaced], [a, null]);
   const old = open.watching.token;
   const next = (await wait(other, b2)).structuredContent;
-  assert.deepEqual([next.replaced.id, next.replaced.folder, next.watching.id, next.watching.title], [a, project.dir, b2, 'x']);
+  // The plugin expands short Windows paths such as RUNNER~1 to the native project path.
+  assert.deepEqual([next.replaced.id, next.replaced.folder, next.watching.id, next.watching.title], [a, fs.realpathSync.native(project.dir), b2, 'x']);
   assert.equal((await plugin.call('panel_web_stop', { token: old })).structuredContent.watching.id, b2, 'the late stop was for a');
   assert.equal((await plugin.call('panel_web_stop', { token: next.watching.token })).structuredContent.watching, null);
   await wait(project.dir, a);
