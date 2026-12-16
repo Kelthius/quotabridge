@@ -10,7 +10,7 @@ It does not raise any limit. It spreads work over **your own** plans, through ea
 |---|---|---|
 | How | `quotabridge.js run` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through QuotaBridge |
 | Automatic? | Yes. Your AI assistant can do it for you | No. Someone must paste the prompt and approve changes |
-| Workers | Antigravity (`agy`), Codex (`codex`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT |
+| Workers | Antigravity (`agy`), Codex (`codex`), OpenCode (`opencode`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT |
 | Needs QuotaBridge running? | No | Yes, with a tunnel |
 
 QuotaBridge gives a web chat access to a folder. It cannot open a chat or send a message, so method B always needs a person.
@@ -25,6 +25,8 @@ Two apps from the same provider can draw on the same limit. Moving work between 
 | Codex and ChatGPT (Plus, Pro, Business) | **Mostly no.** [They share one allowance](https://learn.chatgpt.com/docs/pricing); instant text replies do not count |
 | Antigravity's Gemini models and its Claude/GPT models | **Yes.** `agy usage` shows a separate weekly and 5-hour limit for each group |
 | Antigravity and the Gemini app | **Unknown.** [Google's plan page](https://antigravity.google/docs/plans/) mentions a "shared Gemini quota" without saying what shares it. Compare both before and after a task |
+| OpenCode Go and any other plan | **Yes.** [Go](https://opencode.ai/docs/go/) has its own 5-hour, weekly, and monthly limits |
+| OpenCode signed in with ChatGPT or Claude | **No.** [It uses that plan](https://opencode.ai/docs/providers/), so QuotaBridge does not use it |
 | Claude, OpenAI, and Google plans | **Yes.** They are separate companies |
 
 ## A. Command line
@@ -38,6 +40,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of the
 | `gemini` | Antigravity CLI | `agy` | Gemini group of your Google AI plan |
 | `agy-claude` | Antigravity CLI | `agy` | Claude/GPT group of your Google AI plan |
 | `codex` | Codex CLI | `codex` | ChatGPT plan |
+| `opencode` | OpenCode 2 or newer | `opencode` | OpenCode Go plan |
 | `claude` | Claude Code | `claude` | Claude plan |
 
 Then check what is ready. Use the full path to your copy of this repository:
@@ -51,17 +54,23 @@ gemini      Antigravity: Gemini models
             62% of the weekly limit left, resets …
             100% of the 5h limit left
 codex       Codex: ChatGPT plan
-            installed; this app has no command that reports what is left
+            Installed. Its quota is only shown in the app itself
 
 auto would try: codex, then gemini
 ```
+
+#### OpenCode Go
+
+- QuotaBridge picks a Go model that does not use your requests for training, so "free" and "contributor" models are left out. `--to opencode --model glm-5.4` chooses another; `opencode models` lists them.
+- To see what is left, set the environment variable `OPENCODE_API_KEY` to your Go key yourself. QuotaBridge sends it only to `opencode.ai`. Without it everything else still works.
+- Keep **Use balance** off in the OpenCode console if you do not want to pay more. When it is on, Go continues on paid credit after the limit.
 
 ### 2. Let your AI assistant do it
 
 Install the skill into the app you work in most:
 
 ```bash
-node /path/to/quotabridge/quotabridge.js install claude        # or: antigravity, codex
+node /path/to/quotabridge/quotabridge.js install claude        # or: antigravity, codex, opencode
 ```
 
 Start a new session in that app and ask in plain words:
@@ -80,9 +89,9 @@ In Claude Code, `/delegate` followed by the task is the surest way, because "del
 | Antigravity IDE and `agy` in a terminal | `/delegate` and text answers, no panel |
 | Antigravity on the web, cloud agents | Nothing: they run on Google's computers, where your other apps are not installed |
 
-In the panel, choose the project folder, write the task, and start it. **Can edit files** counts for one task only. Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
+In the panel, choose the project folder, write the task or pick a ready-made one, and start it. **Can edit files** counts for one task only. Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
 
-In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, which is read-only. Keep the question for `delegate_edit`, which may change files.
+In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, `delegate_review`, and `delegate_log`, which are read-only. Keep the question for `delegate_edit`, which may change files.
 
 Tasks from a chat skip the Gemini group, because your chat most likely uses it already. Tasks from the panel may use every plan.
 
@@ -104,23 +113,46 @@ node /path/to/quotabridge/quotabridge.js run --write "Add tests for src/date.js.
 git diff
 ```
 
+Two tasks are ready-made and only read:
+
+```bash
+# Review everything changed since the last commit, with an optional focus
+node /path/to/quotabridge/quotabridge.js review "error handling"
+
+# Explain a long log, with an optional question
+node /path/to/quotabridge/quotabridge.js log build.log "Why does it only fail on Windows?"
+```
+
+Files such as `.env` are left out of a review, and well-known key formats are removed from the diff and the log. Other secrets in them are not recognised.
+
 Use `--file task.md` for long tasks and `--dir` for another folder. Run `quotabridge.js help` for every option.
+
+### What the last lines of an answer mean
+
+```text
+The worker used 16,108 tokens (plus 2,048 from its cache). The answer is about 532.
+All 7 file references exist. Whether the statements are right is for you to check.
+```
+
+- **Tokens:** the first number was spent on the other plan. Your assistant reads only the answer. This is not the exact saving, because your assistant might have read less, and writing the task and checking the answer cost something too. For a small task, delegating can cost more than it saves.
+- **File references:** each `path:line` was looked up. A missing one means that part was invented.
 
 ### How `auto` chooses
 
-1. It skips apps that are not installed, and Antigravity groups with less than 5% left.
-2. It prefers an Antigravity group with **more quota left than time left** until its weekly reset, because that quota would expire unused.
-3. Then Codex, then Antigravity groups that are being used up too fast.
+1. It skips apps that are not installed, and Antigravity groups or an OpenCode Go plan with less than 5% left.
+2. It prefers an Antigravity group or Go plan with **more quota left than time left** until its weekly reset, because that quota would expire unused.
+3. Then Codex, then Antigravity groups and Go plans that are being used up too fast. A Go plan without a key to read its quota comes after Codex.
 4. Claude Code goes last, and is skipped when the request comes from Claude Code.
 5. If a worker fails without changing files, the next one is tried. If it changed files first, the tool stops so you can look.
 
-Only Antigravity reports its remaining quota to scripts. For Codex and Claude, look at the usage page in the app.
+Only Antigravity and OpenCode Go report their remaining quota to scripts. For Codex and Claude, look at the usage page in the app.
 
 ### What protects you
 
 - Tasks are **read-only** unless you pass `--write`, using each app's own read-only or plan mode. In a Git project, the tool compares files before and after and warns about any change Git can see.
+- OpenCode gets a locked-down agent, because it allows everything by default: it can read and list files, edit them only with `--write`, and never run commands. The project's own `opencode.json` is ignored. It cannot open `.env` files or keys, and in a project that has some, it also gets no text search, which would show their content.
 - It never uses the "skip all permissions" options, and only one `--write` task runs per project.
-- It never reads login files. It also hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
+- It never reads login files, and uses `OPENCODE_API_KEY` only if you set it. It also hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
 - Tasks and answers stay in `.delegate/` inside the project, which Git ignores. Delete that folder whenever you like.
 
 `.quotabridgeignore` and the approval window protect the QuotaBridge server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.
@@ -188,9 +220,10 @@ Your other assistant can read that short answer instead of all the files. If the
 |---|---|
 | The panel is missing in Antigravity | Update the desktop app to 2.34 or newer, restart it, and check that the plugin is enabled |
 | `Interrupted` in the panel | Antigravity or the computer was closed while the task ran. Start it again |
-| `not installed` | Open a new terminal. If `agy`, `codex`, or `claude` does not start there, install it |
+| `not installed` | Open a new terminal. If `agy`, `codex`, `opencode`, or `claude` does not start there, install it |
 | `quota could not be read` | Run `agy` once and sign in |
 | `a tool required the "command" permission` | Antigravity blocks shell commands when nobody can approve them. Reword the task so it only needs files, or use `--to codex` |
+| `No OpenCode Go models found` | Run `opencode auth login` and choose OpenCode Go |
 | `timed out` | Make the task smaller, or add `--timeout 30` |
 | `Another --write task … is still running` | Wait for it, or stop that process |
 | `This is already a delegated task` | A worker tried to delegate again. This is blocked on purpose |

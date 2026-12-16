@@ -48,6 +48,7 @@
   .limit .reset { color: var(--muted); }
   meter { width: 100%; height: 8px; display: block; margin: 3px 0; }
 
+  .gap { margin-top: 10px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 10px; }
   .row > .grow { flex: 1 1 200px; }
   fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 14px; flex-wrap: wrap; }
@@ -85,12 +86,20 @@
 
   <section>
     <form id="form">
-      <div class="head"><h2><label for="task">New task</label></h2></div>
-      <textarea id="task" placeholder="Review src/login.js for bugs. List path:line and the problem."></textarea>
-      <p class="note">The worker does not see your chat. Name the files and the answer you want.</p>
+      <div class="head"><h2>New task</h2></div>
+      <label class="field" for="kind">What to do</label>
+      <select id="kind">
+        <option value="task">My own task</option>
+        <option value="review">Review my uncommitted changes</option>
+        <option value="log">Explain a log file</option>
+      </select>
+      <div id="logRow" class="gap" hidden><label class="field" for="log">Log file inside the project</label><input type="text" id="log" spellcheck="false" placeholder="logs/build.log"></div>
+      <label class="field gap" for="task" id="taskLabel">Task</label>
+      <textarea id="task"></textarea>
+      <p class="note" id="hint"></p>
       <div class="row">
         <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"></select></div>
-        <fieldset>
+        <fieldset id="modes">
           <label><input type="radio" name="mode" value="read" checked> Read only</label>
           <label><input type="radio" name="mode" value="edit"> Can edit files</label>
         </fieldset>
@@ -103,6 +112,7 @@
   <section>
     <div class="head"><h2>Tasks in this project</h2></div>
     <ul id="tasks"></ul>
+    <p id="total" class="note"></p>
     <p id="empty" class="note" hidden>No tasks yet. Start one above, or type /delegate in a chat.</p>
   </section>
 </main>
@@ -110,7 +120,7 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', claude: 'Claude Code' };
+const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', claude: 'Claude Code' };
 const STATES = {
   running: ['Working…', ''], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
   cancelled: ['Stopped', 'warn'], web: ['Waiting for web chat', 'warn']
@@ -166,11 +176,9 @@ const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocale
 function drawQuota({ workers, order }) {
   $('plans').replaceChildren(...workers.map(w => {
     const card = el('div', { className: 'plan' }, el('b', { textContent: PLAN_NAMES[w.name] || w.name }));
-    if (!w.installed) card.append(el('span', { className: 'note', textContent: `Not installed (${w.bin})` }));
-    else if (!w.reportsQuota) card.append(el('span', { className: 'note', textContent: 'Installed. Its quota is only shown in the app itself.' }));
-    else if (!w.limits.length) card.append(el('span', { className: 'note warn', textContent: 'Quota could not be read. Run "agy" once and sign in.' }));
+    if (w.note) card.append(el('span', { className: 'note', textContent: `${w.note}.` }));
     for (const l of w.limits) {
-      const name = l.window === 'weekly' ? 'Week' : l.window === '5h' ? '5 hours' : l.window;
+      const name = l.window === 'weekly' ? 'Week' : l.window === '5h' ? '5 hours' : l.window === 'monthly' ? 'Month' : l.window;
       card.append(el('div', { className: 'limit' },
         el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${percent(l.left)} left` })),
         el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${percent(l.left)} left` }),
@@ -208,6 +216,9 @@ function drawState(state) {
   const focused = document.activeElement?.dataset?.focus;
   $('tasks').replaceChildren(...state.tasks.map(drawTask));
   if (focused) document.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
+  const counted = state.tasks.filter(t => t.tokens);
+  const sum = key => counted.reduce((n, t) => n + t.tokens[key], 0).toLocaleString();
+  $('total').textContent = counted.length ? `In ${counted.length} finished ${counted.length === 1 ? 'task' : 'tasks'}, the other plans used ${sum('used')} tokens. Their answers came to about ${sum('answer')}.` : '';
   $('empty').hidden = state.tasks.length > 0;
   $('tasks').hidden = state.tasks.length === 0;
 }
@@ -229,6 +240,12 @@ function drawDetail(t, full) {
   const part = (title, text, tone = '') => box.append(el('h3', { textContent: title, className: tone }), el('pre', { textContent: text, tabIndex: 0 }));
   if (!full) { box.append(el('p', { className: 'note', textContent: 'Loading…' })); return box; }
   if (full.result) part('Answer', full.result.trim());
+  if (full.references?.bad.length) part(`File references that do not exist (${full.references.bad.length} of ${full.references.checked})`, full.references.bad.join('\n'), 'bad');
+  const facts = [
+    full.references?.checked && !full.references.bad.length ? `All ${full.references.checked} file references exist; check the statements yourself.` : '',
+    full.tokens ? `Used ${full.tokens.used.toLocaleString()} tokens of the other plan. The answer is about ${full.tokens.answer.toLocaleString()}.` : ''
+  ].filter(Boolean).join(' ');
+  if (facts) box.append(el('p', { className: 'note', textContent: facts }));
   if (full.files) part('Changed files in Git (check them before you commit)', full.files);
   if (full.error) part(t.state === 'done' ? 'Warning' : 'What went wrong', full.error, t.state === 'done' ? 'warn' : 'bad');
   if (t.state === 'cancelled' && t.write) box.append(el('p', { className: 'note warn', textContent: 'It was stopped while it could edit files. Check "git diff" for half-finished changes.' }));
@@ -290,18 +307,40 @@ $('useOther').onclick = () => run(async () => {
   await switchFolder(state.folder);
 });
 $('refresh').onclick = () => run(() => loadQuota(true));
-const mode = () => document.querySelector('input[name=mode]:checked').value;
+const KINDS = {
+  task: { label: 'Task', hint: 'The worker does not see your chat. Name the files and the answer you want.', example: 'Review src/login.js for bugs. List path:line and the problem.' },
+  review: { label: 'Focus (optional)', hint: 'Sends your Git changes since the last commit, including new files.', example: 'Error handling in the upload' },
+  log: { label: 'Question (optional)', hint: 'Returns the first real error, its cause, and the fix.', example: 'Why does it only fail on Windows?' }
+};
+const kind = () => $('kind').value;
+const mode = () => kind() === 'task' ? document.querySelector('input[name=mode]:checked').value : 'read';
+function showKind() {
+  const k = KINDS[kind()];
+  $('taskLabel').textContent = k.label;
+  $('hint').textContent = k.hint;
+  $('task').placeholder = k.example;
+  $('logRow').hidden = kind() !== 'log';
+  $('modes').hidden = kind() !== 'task'; // the ready-made tasks never edit files
+  labelStart();
+}
+$('kind').onchange = showKind;
 const labelStart = () => { $('startButton').textContent = mode() === 'edit' ? 'Start and allow edits' : 'Start task'; };
 document.querySelectorAll('input[name=mode]').forEach(i => { i.onchange = labelStart; });
 $('form').onsubmit = e => {
   e.preventDefault();
   const task = $('task').value.trim();
-  if (!task) { $('formNote').textContent = 'Write the task first.'; $('task').focus(); return; }
+  if (kind() === 'log' && !$('log').value.trim()) { $('formNote').textContent = 'Enter the log file first.'; $('log').focus(); return; }
+  if (!task && kind() === 'task') { $('formNote').textContent = 'Write the task first.'; $('task').focus(); return; }
   run(async () => {
     $('startButton').disabled = true;
     $('formNote').textContent = 'Starting…';
     try {
-      const started = await call(mode() === 'edit' ? 'delegate_edit' : 'delegate_task', { folder, task, worker: $('worker').value || 'auto', wait_seconds: 0 });
+      const [tool, input] = {
+        task: [mode() === 'edit' ? 'delegate_edit' : 'delegate_task', { task }],
+        review: ['delegate_review', { focus: task }],
+        log: ['delegate_log', { log: $('log').value.trim(), question: task }]
+      }[kind()];
+      const started = await call(tool, { folder, ...input, worker: $('worker').value || 'auto', wait_seconds: 0 });
       $('task').value = '';
       document.querySelector('input[name=mode][value=read]').checked = true; // edits are allowed per task
       labelStart();
@@ -316,6 +355,7 @@ $('form').onsubmit = e => {
   });
 };
 
+showKind();
 (async () => {
   if (window.parent === window) return showProblem('This page only works inside Antigravity.');
   try {

@@ -36,6 +36,7 @@ flowchart LR
 |---|---|
 | `quotabridge.js` | Entry point: `serve` starts `serve.js`, every other command goes to `delegate.js` |
 | `delegate.js` | Hands a task to another AI app through its official CLI |
+| `tasks.js` | Ready-made review and log tasks, removal of known key formats, and the check of file references in answers |
 | `antigravity/` | Antigravity plugin: `server.js` (MCP server over stdio, starts `quotabridge.js run`), `panel.html` (the panel), and its own skill |
 | `serve.js` | CLI launcher: parses flags, manages PID cleanup, generates/loads initial master token with `0600`/Win32 ACLs, spawns `server/index.js`, opens local browser, optional `--check-updates` |
 | `server/index.js` | Composition root: HTTP server (`127.0.0.1`), host/tunnel-header gating, rate limiting, auth verification, MCP Streamable HTTP & legacy SSE transport, `/api/*` admin control plane, SSE dashboard push |

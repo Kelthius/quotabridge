@@ -89,3 +89,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - Hands a task to another AI plan through its official CLI, or prepares it for a web chat connected through QuotaBridge.
 8. **Antigravity Plugin (`antigravity/`):**
    - Shows remaining quota and runs delegated tasks from a panel in the Antigravity desktop app, or with `/delegate` in its chat.
+9. **OpenCode Go, Ready-Made Tasks, and Answer Checks (`delegate.js`, `tasks.js`):**
+   - OpenCode works as a worker with a locked-down agent. `review` and `log` need no brief. Each answer shows the tokens used and whether its file references exist.

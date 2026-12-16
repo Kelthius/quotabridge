@@ -9,7 +9,7 @@
 
 [Quick Start](#quick-start) · [How it works](#how-it-works) · [Connect a web AI](#connect-a-web-ai) · [Safety](#safety) · [Documentation](#documentation)
 
-It works with **Antigravity (Gemini and Claude models), Codex, and Claude Code**, using each provider's official app and your own login. It does not raise any limit, share accounts, or copy browser cookies.
+It works with **Antigravity (Gemini and Claude models), Codex, OpenCode Go, and Claude Code**, using each provider's official app and your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
 ![Terminal recording: QuotaBridge sends a review of src/cart.js to Codex, which finds two bugs. A second task with --write fixes both, and git diff shows the changes.](docs/images/demo.gif)
 
@@ -21,14 +21,14 @@ It works with **Antigravity (Gemini and Claude models), Codex, and Claude Code**
 
 ## Quick Start
 
-You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of `agy`, `codex`, or `claude` installed and signed in. Nothing else to install.
+You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of `agy`, `codex`, `opencode`, or `claude` installed and signed in. Nothing else to install.
 
 ```bash
 git clone https://github.com/Kelthius/quotabridge.git
 cd quotabridge
 
 node quotabridge.js quota            # what is ready, and what is left
-node quotabridge.js install claude   # add the skill (or: antigravity, codex)
+node quotabridge.js install claude   # add the skill (or: antigravity, codex, opencode)
 ```
 
 Start a new session in that app and hand over a task. In Claude Code, type `/delegate`; in the other apps, start with "Delegate this:".
@@ -45,7 +45,14 @@ Or run a task yourself from any project folder:
 node /path/to/quotabridge/quotabridge.js run "Review src/login.js for bugs. List path:line and the problem."
 ```
 
-Tasks are read-only unless you add `--write`. The **[Delegation Guide](docs/DELEGATION.md)** explains which plans really add quota, how a plan is chosen, and what protects you.
+Two common tasks are ready-made:
+
+```bash
+node /path/to/quotabridge/quotabridge.js review             # review my uncommitted changes
+node /path/to/quotabridge/quotabridge.js log build.log      # explain this log
+```
+
+Each answer ends with what the other plan used and whether the files and lines it names exist. Tasks are read-only unless you add `--write`. The **[Delegation Guide](docs/DELEGATION.md)** explains which plans really add quota, how a plan is chosen, and what protects you.
 
 ---
 
@@ -56,14 +63,16 @@ flowchart LR
     you["You, or the AI app<br/>you work in"] -->|"task"| qb["QuotaBridge<br/>picks a plan with quota left"]
     qb --> agy["Antigravity<br/>Gemini or Claude models"]
     qb --> codex["Codex<br/>ChatGPT plan"]
+    qb --> opencode["OpenCode<br/>Go plan"]
     qb --> claude["Claude Code<br/>Claude plan"]
     agy --> answer["Short answer<br/>+ list of changed files"]
     codex --> answer
+    opencode --> answer
     claude --> answer
     answer -->|"you check it"| you
 ```
 
-One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity only, so Codex and Claude Code are chosen by a fixed order.
+One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity and, with your key, for OpenCode Go. Codex and Claude Code are chosen by a fixed order.
 
 QuotaBridge has a second part, for people who work with an AI in the browser:
 
@@ -159,7 +168,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 <details>
 <summary><strong>Every network connection it makes</strong></summary>
 
-**Delegating:** QuotaBridge itself sends nothing. The app it starts (`agy`, `codex`, or `claude`) connects to its own provider.
+**Delegating:** The app it starts (`agy`, `codex`, `opencode`, or `claude`) connects to its own provider. QuotaBridge itself sends nothing, with one exception: if you set `OPENCODE_API_KEY`, it asks `opencode.ai` what is left of your Go plan.
 
 **Connecting a web AI:** `quotabridge.js serve` only makes these connections. Programs you let the AI run can make their own.
 

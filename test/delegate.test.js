@@ -7,13 +7,14 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync, execFileSync } = require('child_process');
-const { rankWorkers, parseArgs } = require('../delegate');
+const { rankWorkers, parseArgs, goBuckets, openCodeEnv } = require('../delegate');
+const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../tasks');
 
 const SCRIPT = path.join(__dirname, '..', 'quotabridge.js');
 const DAY = 24 * 3600e3;
 
 /** A project plus a fake `codex` whose behaviour is the given JavaScript. */
-function setup(t, codexJs = '') {
+function setup(t, codexJs = '', openCodeJs = '') {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'delegate-')));
   const closers = []; // servers must stop before their project is deleted
   t.after(async () => {
@@ -36,9 +37,21 @@ const answer = (s) => fs.writeFileSync(args[args.indexOf('--output-last-message'
 ${codexJs}`);
   fs.writeFileSync(path.join(bin, 'codex.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
   fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
+  if (openCodeJs) {
+    const oc = path.join(bin, 'opencode-fake.js');
+    fs.writeFileSync(oc, `const fs = require('fs'); const args = process.argv.slice(2);
+const emit = o => console.log(JSON.stringify(o));
+if (args[0] === '--version') console.log('opencode v2.5.1');
+else if (args[0] === 'models') console.log('opencode/x-free\\nopencode-go/a-contributor\\nopencode-go/glm-5.4');
+else { const brief = fs.readFileSync(0, 'utf8'); const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
+${openCodeJs} }`);
+    fs.writeFileSync(path.join(bin, 'opencode.cmd'), `@"${process.execPath}" "${oc}" %*\r\n`);
+    fs.writeFileSync(path.join(bin, 'opencode'), `#!/bin/sh\nexec "${process.execPath}" "${oc}" "$@"\n`, { mode: 0o755 });
+  }
   const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, APPDATA: home, OPENAI_API_KEY: 'sk-should-not-leak' };
   delete env.QUOTABRIDGE_DELEGATED;
   delete env.QUOTABRIDGE_HOME;
+  delete env.OPENCODE_API_KEY;
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
   const gitDir = path.dirname(execFileSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0]);
   env[pathKey] = [bin, gitDir, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32')] : ['/bin'])].join(path.delimiter);
@@ -109,7 +122,7 @@ test('web tasks are prepared and collected', (t) => {
 
 test('install fills in the skill and never replaces a foreign one', (t) => {
   const { home, run } = setup(t);
-  const places = { claude: '.claude/skills', codex: '.agents/skills' };
+  const places = { claude: '.claude/skills', codex: '.agents/skills', opencode: '.config/opencode/skills' };
   for (const [app, place] of Object.entries(places)) {
     const file = path.join(home, place, 'delegate', 'SKILL.md');
     assert.equal(run(['install', app]).status, 0);
@@ -122,6 +135,70 @@ test('install fills in the skill and never replaces a foreign one', (t) => {
     assert.match(run(['install', app]).stderr, /not ours/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
   }
+});
+
+test('OpenCode runs with a Go model, its own locked-down agent, and project settings off', (t) => {
+  const { dir, run } = setup(t, '', `
+emit({ type: 'text', part: { messageID: '1', text: 'let me look' } });
+emit({ type: 'step_finish', part: { tokens: { input: 100, output: 5, reasoning: 5, cache: { read: 40, write: 0 } } } });
+emit({ type: 'text', part: { messageID: '2', text: JSON.stringify({ model: args[args.indexOf('--model') + 1], agent: args[args.indexOf('--agent') + 1],
+  off: process.env.OPENCODE_DISABLE_PROJECT_CONFIG, allowed: config.agents.quotabridge.permissions.filter(p => p.effect === 'allow').map(p => p.action) }) } });`);
+  const got = (res) => JSON.parse(res.stdout.split('\n')[0]);
+  const res = run(['run', '--to', 'opencode', 'x']);
+  assert.deepEqual(got(res), { model: 'opencode-go/glm-5.4', agent: 'quotabridge', off: '1', allowed: ['read', 'glob', 'grep'] });
+  assert.match(res.stdout, /used 110 tokens \(plus 40 from its cache\)/);
+  fs.writeFileSync(path.join(dir, '.env'), 'A=1');
+  assert.deepEqual(got(run(['run', '--to', 'opencode', '--write', 'x'])).allowed, ['read', 'glob', 'edit'], 'no search next to a .env file');
+  const rules = JSON.parse(openCodeEnv(true, true).OPENCODE_CONFIG_CONTENT).permissions;
+  assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'deny' });
+  assert.ok(rules.findIndex(p => p.action === 'edit' && p.resource === '.git/*' && p.effect === 'deny') > rules.findIndex(p => p.action === 'edit' && p.effect === 'allow'));
+});
+
+test('an OpenCode error is reported, and Go usage becomes what is left', (t) => {
+  const { run } = setup(t, '', "emit({ type: 'error', error: { message: 'limit reached' } }); process.exit(1);");
+  assert.match(run(['run', '--to', 'opencode', 'x']).stderr, /limit reached/);
+  const left = goBuckets({ rolling: { status: 'ok', percent: 30 }, weekly: { status: 'rate-limited', percent: 99 }, monthly: {} });
+  assert.deepEqual(left.map(b => [b.window, b.remaining_fraction]), [['5h', 0.7], ['weekly', 0]]);
+  assert.deepEqual(goBuckets(undefined), []);
+});
+
+test('invented file references are found, and other text is left alone', (t) => {
+  const { dir } = setup(t);
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src', 'b.js'), '1\n2\n3\n');
+  const check = text => checkReferences(dir, text);
+  assert.deepEqual(check('`src/b.js:3`, [b](src/b.js:1-2), b.js:2, (a.txt:1) [a.txt:1]'), { checked: 4, bad: [] });
+  assert.deepEqual(check('src/b.js:4').bad, ['src/b.js:4 (the file has 3 lines)']);
+  assert.deepEqual(check('src/nope.js:1').bad, ['src/nope.js:1 (no such file)']);
+  assert.deepEqual(check('https://example.com/x.js:12 example.com:443 127.0.0.1:80 at 10:30 ../../etc/passwd.txt:1').bad, ['../../etc/passwd.txt:1 (no such file)']);
+  assert.equal(check(`${path.join(dir, 'src', 'b.js')}:2`).checked, 1);
+});
+
+test('review sends the diff without secrets, and log keeps both ends', (t) => {
+  const { dir, run } = setup(t, "const d = /\\.delegate\\/[\\w-]+/.exec(brief)[0]; answer(args[args.indexOf('--sandbox') + 1] + '\\n' + brief + fs.readFileSync(d + '/' + fs.readdirSync(d).find(f => /diff|log/.test(f)), 'utf8').slice(0, 1500));");
+  assert.match(run(['review']).stderr, /no uncommitted changes/);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\nAuthorization: Bearer abcdefghijklmnop\n');
+  fs.writeFileSync(path.join(dir, 'new.js'), 'x');
+  fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=zebra');
+  const out = run(['review', 'empty input']).stdout;
+  assert.match(out, /^read-only/);
+  for (const part of ['+two', '- new.js', 'Left out because they may hold credentials: .env', 'empty input', 'Bearer [removed]']) assert.ok(out.includes(part), part);
+  assert.doesNotMatch(out, /zebra|abcdefghijklmnop/);
+  fs.writeFileSync(path.join(dir, 'build.log'), `first line\n${'x'.repeat(2 * 1024 * 1024)}\nlast line\n`);
+  assert.match(run(['log', 'build.log', 'why?']).stdout, /start and the end of a longer log[^]*why\?[^]*first line/);
+  assert.match(run(['log', '.env']).stderr, /credentials/);
+  assert.equal(run(['review', '--write']).status, 2);
+});
+
+test('secret files and keys are recognised', (t) => {
+  const { dir } = setup(t);
+  assert.equal(hasSecretFiles(dir), false);
+  for (const f of ['.env', 'a/.env.local', 'prod.env', 'x\\id_rsa', 'k.pem']) assert.ok(isSecretFile(f), f);
+  for (const f of ['.env.example', 'src/env.js', 'keys.md']) assert.ok(!isSecretFile(f), f);
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.env\n');
+  fs.writeFileSync(path.join(dir, '.env'), 'A=1');
+  assert.equal(hasSecretFiles(dir), true, 'also when Git ignores it');
+  assert.equal(redact('postgres://me:hunter22@db'), 'postgres://me:[removed]@db');
 });
 
 // --- Antigravity plugin ------------------------------------------------------
@@ -200,7 +277,7 @@ test('the plugin can stop a running task and its worker', async (t) => {
   const pid = Number(fs.readFileSync(pidFile, 'utf8'));
   await call('panel_cancel', { id: task.id });
   const after = (await call('delegate_result', { id: task.id })).structuredContent.task;
-  assert.ok(['cancelled', 'stopped'].includes(after.state));
+  assert.equal(after.state, 'cancelled');
   for (let i = 0; i < 50; i++) { try { process.kill(pid, 0); } catch { break; } await new Promise(r => setTimeout(r, 100)); }
   assert.throws(() => process.kill(pid, 0), 'the worker is gone');
   assert.equal((await call('panel_state')).structuredContent.tasks[0].state, 'cancelled');
@@ -216,6 +293,9 @@ test('the plugin refuses unsafe folders, wrong input, and nested delegation', as
   for (const [args, message] of [
     [{ task: 'x', folder: 'relative' }, /full path/], [{ task: ' ' }, /empty/], [{ task: 'x', worker: 'constructor' }, /must be one of/]
   ]) assert.match((await call('delegate_task', args)).content[0].text, message);
+  fs.writeFileSync(path.join(ctx.root, 'outside.log'), 'x');
+  assert.match((await call('delegate_log', { log: '../outside.log' })).content[0].text, /inside the project/);
+  assert.match((await call('delegate_review')).content[0].text, /no uncommitted changes/);
   assert.match((await call('delegate_result', { id: '../../etc' })).content[0].text, /task id/);
   const nested = await connect({ ...ctx, env: { ...ctx.env, QUOTABRIDGE_DELEGATED: '1' } });
   assert.match((await nested.call('delegate_task', { task: 'x' })).content[0].text, /already a delegated task/);

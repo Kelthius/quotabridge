@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Hand a task to ANOTHER AI subscription on this computer (Gemini or Claude through Antigravity, Codex, Claude Code) to save this app's quota. Use whenever the user says "delegate", "offload", "save quota", or "use Gemini/Codex/another plan for this". Built-in subagents do not replace it, because they spend this app's own quota.
+description: Hand a task to ANOTHER AI subscription on this computer (Gemini or Claude through Antigravity, Codex, OpenCode Go, Claude Code) to save this app's quota. Use whenever the user says "delegate", "offload", "save quota", or "use Gemini/Codex/another plan for this". Built-in subagents do not replace it, because they spend this app's own quota.
 ---
 
 # Delegate a task
@@ -26,10 +26,16 @@ Do it yourself when the task takes one or two file reads, depends on this conver
    TASK
    ```
 
-   In PowerShell, pipe a here-string: `@' … '@ | {{DELEGATE}} run --not {{NOT}} --file -`
+   In PowerShell, `'@` must start its own line:
+
+   ```powershell
+@'
+Find every caller of parseConfig under src/. Table only.
+'@ | {{DELEGATE}} run --not {{NOT}} --file -
+   ```
 
    - Add `--write` only when the user wants files changed. Run one `--write` task at a time, and do not edit files yourself meanwhile.
-   - Use `--to gemini`, `--to agy-claude`, `--to codex`, or `--to claude` when the user names one.
+   - Use `--to gemini`, `--to agy-claude`, `--to codex`, `--to opencode`, or `--to claude` when the user names one.
    - Allow up to 15 minutes; use a background command if your shell stops earlier.
    - If this app sandboxes commands, the worker needs network access and its own login. Request permission for it.
 
@@ -38,6 +44,15 @@ Do it yourself when the task takes one or two file reads, depends on this conver
 The answer is a claim, not a fact. Open the lines it cites for anything you will rely on. After `--write`, read `git diff` and run the tests yourself. Then tell the user which worker did the task and what you verified.
 
 If it fails, report the reason. Do not retry the same brief more than once, and never add flags that skip permission checks.
+
+For any answer, the command also says whether the `path:line` references exist. A reference that does not exist means that part of the answer is invented: do not use it.
+
+## Ready-made tasks
+
+Use these instead of writing a brief. Both are read-only.
+
+- `{{DELEGATE}} review --not {{NOT}} "optional focus"` reviews the uncommitted changes. Good before you finish a larger edit.
+- `{{DELEGATE}} log --not {{NOT}} path/to/build.log "optional question"` explains a long log, so you do not have to read it.
 
 ## Other commands
 

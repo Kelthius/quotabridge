@@ -15,6 +15,7 @@ const { fileURLToPath } = require('url');
 // Installed, everything sits in one folder; in the repository, the shared files are one level up.
 const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
 const core = require(path.join(APP_DIR, 'delegate.js'));
+const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
 
 const VERSION = require('./plugin.json').version;
 const PANEL_URI = 'ui://quotabridge/panel.html';
@@ -50,22 +51,25 @@ function projectFolder(input) {
 
 // --- Tasks -------------------------------------------------------------------
 
-function startTask({ folder, task, worker }, write) {
+/** `make` turns the checked folder into { text, attachment } for the ready-made tasks. */
+function startTask({ folder, task, worker }, write, make) {
   // A worker that has this plugin as well must not pass its task on.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
   const dir = projectFolder(folder);
-  if (typeof task !== 'string' || !task.trim()) throw new InputError('"task" is empty');
-  if (task.length > MAX_TASK_CHARS) throw new InputError(`"task" is longer than ${MAX_TASK_CHARS} characters`);
+  if (!make && (typeof task !== 'string' || !task.trim())) throw new InputError('"task" is empty');
+  if (!make && task.length > MAX_TASK_CHARS) throw new InputError(`"task" is longer than ${MAX_TASK_CHARS} characters`);
   if (worker !== undefined && worker !== 'auto' && !WORKER_NAMES.includes(worker)) {
     throw new InputError(`"worker" must be one of: auto, ${WORKER_NAMES.join(', ')}`);
   }
-  const record = core.createTask(dir, task, { state: 'running', write });
+  const { text, attachment } = make ? make(dir) : { text: task };
+  const record = core.createTask(dir, text, { state: 'running', write }, attachment);
   const args = [path.join(APP_DIR, 'quotabridge.js'), 'run', '--dir', dir, '--id', record.id, '--to', worker || 'auto'];
   // No worker named: the request came from a chat that most likely runs on Gemini already.
   if (!worker) args.push('--not', 'gemini');
   if (write) args.push('--write');
   const child = spawn(process.execPath, args, { cwd: dir, stdio: 'ignore', windowsHide: true });
   children.set(record.id, child);
+  child.finished = new Promise(resolve => { child.once('error', resolve); child.once('close', resolve); });
   const finish = (error) => {
     children.delete(record.id);
     try {
@@ -80,12 +84,13 @@ function startTask({ folder, task, worker }, write) {
   return { dir, id: record.id };
 }
 
-function cancelTask(id) {
+async function cancelTask(id) {
   const child = children.get(id);
   if (!child) throw new InputError('This task was not started from this window, or it has already finished');
   child.cancelled = true;
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
   else child.kill('SIGTERM'); // quotabridge.js then stops its worker
+  await child.finished; // so the next look shows "cancelled"
 }
 
 async function waitForTask(dir, id, seconds) {
@@ -102,6 +107,7 @@ function describeTask(t) {
   if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
   const parts = [`Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
   if (t.result) parts.push(t.result.trim());
+  parts.push(...core.describeChecks(t));
   if (t.error) parts.push(`Note: ${t.error}`);
   if (t.files) parts.push(`Files now changed in Git (review with "git diff"):\n${t.files}`);
   return parts.join('\n\n');
@@ -152,8 +158,18 @@ const taskInput = {
 };
 const appOnly = { ui: { visibility: ['app'] } };
 
-const delegate = (write) => async (args) => {
-  const { dir, id } = startTask(args, write);
+/** Only files inside the project: a chat must not be able to send any other file to a worker. */
+function logFile(dir, input) {
+  let file;
+  try { file = fs.realpathSync.native(path.resolve(dir, String(input || ''))); } catch { throw new InputError(`Log not found: ${input}`); }
+  const rel = path.relative(dir, file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new InputError('The log must be a file inside the project folder');
+  if (!fs.statSync(file).isFile()) throw new InputError(`Not a file: ${input}`);
+  return file;
+}
+
+const delegate = (write, make) => async (args) => {
+  const { dir, id } = startTask(args, write, make && (folder => make(folder, args)));
   return taskAnswer(dir, await waitForTask(dir, id, args.wait_seconds ?? 45));
 };
 
@@ -190,6 +206,31 @@ const TOOLS = [
     inputSchema: taskInput,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     run: delegate(true)
+  },
+  {
+    name: 'delegate_review',
+    title: 'Let another plan review your changes',
+    description: 'Another AI plan on this computer reviews the uncommitted Git changes of the project, read-only, and returns the problems it found.',
+    inputSchema: {
+      type: 'object',
+      properties: { folder: folderInput, focus: { type: 'string', description: 'Optional: what to look at especially' }, worker: taskInput.properties.worker, wait_seconds: waitInput },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    run: delegate(false, (dir, { focus }) => reviewTask(dir, String(focus || '')))
+  },
+  {
+    name: 'delegate_log',
+    title: 'Let another plan explain a log',
+    description: 'Another AI plan on this computer reads a long log file inside the project and returns the first real error, its cause, and the fix.',
+    inputSchema: {
+      type: 'object',
+      properties: { folder: folderInput, log: { type: 'string', description: 'Path of the log file, inside the project folder' }, question: { type: 'string', description: 'Optional question about the log' }, worker: taskInput.properties.worker, wait_seconds: waitInput },
+      required: ['log'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    run: delegate(false, (dir, { log, question }) => logTask(logFile(dir, log), String(question || '')))
   },
   {
     name: 'delegate_result',
@@ -230,7 +271,7 @@ const TOOLS = [
     description: 'For the QuotaBridge panel: stops a task that the panel or chat started.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
     _meta: appOnly,
-    async run({ id }) { cancelTask(id); return { content: [{ type: 'text', text: `Stopped task ${id}` }] }; }
+    async run({ id }) { await cancelTask(id); return { content: [{ type: 'text', text: `Stopped task ${id}` }] }; }
   }
 ];
 
