@@ -15,9 +15,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
+const { git, killTree } = require('./safe-run');
 const { reviewTask, logTask, webPack, checkReferences, hasSecretFiles } = require('./tasks');
 const { KINDS, ORDER, chooseModel } = require('./routes');
+const webchat = require('./webchat');
 
 const IS_WIN = process.platform === 'win32';
 const WORK_DIR = '.delegate';
@@ -132,7 +134,7 @@ function runProcess(bin, args, { cwd, input = '', timeoutMs, env = {}, giveUp })
     let gaveUp = '';
     let line = '';
     const stop = () => {
-      if (IS_WIN) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+      if (IS_WIN) killTree(child.pid);
       else { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
@@ -321,14 +323,23 @@ const hostWorker = () => (process.env.CLAUDECODE ? ['claude'] : []);
 
 // --- Tasks -----------------------------------------------------------------
 
+const UPLOADS_DIR = 'attach-these';
 const ID_RE = /^\d{14}-[0-9a-f]{4}$/;
+
+/** A downloaded project could bring a ".delegate" that leads to other files on this computer. */
+function refuseLink(file) {
+  let st;
+  try { st = fs.lstatSync(file); } catch { return; } // not there yet
+  if (st.isSymbolicLink()) throw new Error(`${file} is a link to another place. Delete it first`);
+}
 
 /** `attachment` is a file the task needs, such as a diff. The text calls its folder {{TASK_DIR}}. */
 function createTask(dir, text, status, attachment) {
   const base = path.join(dir, WORK_DIR);
+  refuseLink(base);
   fs.mkdirSync(base, { recursive: true });
   const ignore = path.join(base, '.gitignore');
-  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+  try { fs.writeFileSync(ignore, '*\n', { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   const id = new Date().toISOString().slice(0, 19).replace(/\D/g, '') + '-' + crypto.randomBytes(2).toString('hex');
   fs.mkdirSync(path.join(base, id));
   const task = taskAt(dir, id);
@@ -345,6 +356,7 @@ function createTask(dir, text, status, attachment) {
 function taskAt(dir, id) {
   if (!ID_RE.test(id || '')) throw new UsageError('A task id looks like 20260131120000-1a2b');
   const rel = `${WORK_DIR}/${id}`;
+  for (const part of [WORK_DIR, rel, ...['result.md', 'status.json', 'task.md', 'for-web-chat.md', UPLOADS_DIR].map(f => `${rel}/${f}`)]) refuseLink(path.join(dir, part));
   return { id, rel, dir, resultFile: path.join(dir, rel, 'result.md') };
 }
 
@@ -557,13 +569,12 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
 
 /** Content fingerprint of the working tree, so any change a worker makes is noticed. */
 function treeState(dir) {
-  const git = args => spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  const status = git(['status', '--porcelain=v1', '-uall']);
+  const status = git(dir, ['status', '--porcelain=v1', '-uall']);
   if (status.status !== 0) return null;
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0').filter(Boolean).map(f => {
+  const untracked = git(dir, ['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0').filter(Boolean).map(f => {
     try { const st = fs.statSync(path.join(dir, f)); return `${f}|${st.size}|${st.mtimeMs}`; } catch { return f; }
   });
-  return { files: status.stdout.trim(), print: [status.stdout, git(['diff', 'HEAD']).stdout, ...untracked].join('\n') };
+  return { files: status.stdout.trim(), print: [status.stdout, git(dir, ['diff', 'HEAD']).stdout, ...untracked].join('\n') };
 }
 
 function releaseLock(dir, pid) {
@@ -682,18 +693,32 @@ When it says done: node quotabridge.js collect ${task.id}`);
 }
 
 /** One text with the task and its files, for a web chat that cannot read this computer. */
+/** The folder with images, PDFs, and Office files to drag into Gemini, and their names. */
+function uploadsOf(dir, id) {
+  const folder = path.join(dir, taskAt(dir, id).rel, UPLOADS_DIR);
+  try { return { folder, names: fs.readdirSync(folder) }; } catch { return { folder, names: [] }; }
+}
+
 function preparePaste(dir, input) {
   const pack = webPack(dir, input);
   const task = createTask(dir, input.text.replaceAll('{{TASK_DIR}}/', ''), { state: 'web', pid: 0, write: false, worker: 'web' });
   const file = path.join(dir, task.rel, 'for-web-chat.md');
-  fs.writeFileSync(file, pack.content);
-  return { ...task, file, content: pack.content, files: pack.files, tokens: answerTokens(pack.content) };
+  const content = pack.content + webchat.closing(task.id);
+  fs.writeFileSync(file, content);
+  if (pack.uploads.length) {
+    const target = path.join(dir, task.rel, UPLOADS_DIR);
+    fs.mkdirSync(target);
+    for (const f of pack.uploads) fs.copyFileSync(path.join(dir, f), path.join(target, f.replaceAll('/', '_')));
+  }
+  return { ...task, file, content, files: pack.files, uploads: pack.uploads, tokens: answerTokens(content) };
 }
 
 /** Keeps an answer that a person copied from a web chat. */
 function saveAnswer(dir, id, text) {
   const task = taskAt(dir, id);
   if (readTask(dir, id).worker !== 'web') throw new Error(`Task ${id} was not prepared for pasting`);
+  if (!text.trim()) throw new Error('The answer is empty');
+  text = webchat.cleanAnswer(text, id);
   if (!text.trim()) throw new Error('The answer is empty');
   fs.writeFileSync(task.resultFile, text);
   saveStatus(task, { state: 'done', references: checkReferences(dir, text) });
@@ -739,7 +764,7 @@ function installAntigravityPlugin() {
     throw new Error(`${dir} already exists and is not ours. Nothing was changed`);
   }
   fs.cpSync(source, dir, { recursive: true });
-  for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+  for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
   return dir;
 }
 
@@ -809,7 +834,7 @@ async function main(argv) {
     console.log(`Task ${task.id} is ready: ${task.files.length} files, about ${task.tokens.toLocaleString('en')} tokens.
 
 1. Open the web chat, for example https://gemini.google.com, and paste or upload this file:
-   ${task.file}
+   ${task.file}${task.uploads.length ? `\n   Attach the files in this folder as well:\n   ${uploadsOf(opts.dir, task.id).folder}` : ''}
 2. Copy the answer into a text file, then: node quotabridge.js collect ${task.id} --file answer.txt`);
     return 0;
   }
@@ -826,5 +851,5 @@ function start(argv) {
 
 module.exports = {
   UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, preparePaste, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

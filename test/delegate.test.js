@@ -14,6 +14,9 @@ const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../ta
 
 const SCRIPT = path.join(__dirname, '..', 'quotabridge.js');
 const DAY = 24 * 3600e3;
+// Functions called directly must not write to the real settings of whoever runs the tests.
+process.env.QUOTABRIDGE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'quotabridge-home-'));
+test.after(() => fs.rmSync(process.env.QUOTABRIDGE_HOME, { recursive: true, force: true }));
 
 /** A project plus a fake `codex` whose behaviour is the given JavaScript. */
 function setup(t, codexJs = '', openCodeJs = '') {
@@ -109,6 +112,7 @@ test('a task for pasting holds the files, but no secrets and nothing from outsid
   fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\n// ````\nkey = "ghp_abcdefghijklmnopqrstuvwxyz0123"\n');
   fs.writeFileSync(path.join(dir, 'src', '.env'), 'PASSWORD=hunter2');
   fs.writeFileSync(path.join(dir, 'src', 'logo.png'), Buffer.from([1, 0, 2]));
+  fs.writeFileSync(path.join(dir, 'src', 'data.bin'), Buffer.from([1, 0, 2]));
   fs.writeFileSync(path.join(root, 'outside.txt'), 'outside');
   const res = run(['web', '--with', 'src', 'Explain it']);
   assert.equal(res.status, 0, res.stderr);
@@ -118,11 +122,59 @@ test('a task for pasting holds the files, but no secrets and nothing from outsid
   assert.doesNotMatch(text, /hunter2|logo\.png/);
   assert.match(run(['web', '--with', 'src/.env', 'x']).stderr, /may hold credentials/);
   assert.match(run(['web', '--with', '../outside.txt', 'x']).stderr, /Outside the project/);
-  assert.match(run(['web', '--with', 'src/logo.png', 'x']).stderr, /no text/);
+  assert.match(run(['web', '--with', 'src/data.bin', 'x']).stderr, /nothing to send/);
   fs.writeFileSync(path.join(dir, 'big.txt'), 'x'.repeat(1024 * 1024 + 1));
   assert.match(run(['web', '--with', 'big.txt', 'x']).stderr, /larger than 1 MB/);
   assert.match(run(['collect', id]).stderr, /No answer yet/);
   assert.match(run(['collect', id, '--file', '-'], { input: 'See src/a.js:2' }).stdout, /See src\/a\.js:2/);
+});
+
+test('images and PDFs are laid out for attaching, and the copied answer is recognised', (t) => {
+  const { dir } = setup(t);
+  const { preparePaste, uploadsOf, saveAnswer, readTask } = require('../delegate');
+  const { isAnswer } = require('../webchat');
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs', 'bill.pdf'), Buffer.from([37, 80, 68, 70, 0, 1]));
+  fs.writeFileSync(path.join(dir, 'icon.png'), Buffer.from([137, 80, 78, 71, 0]));
+  const only = preparePaste(dir, { text: 'Total?', files: ['docs/bill.pdf'] });
+  assert.deepEqual(uploadsOf(dir, only.id).names, ['docs_bill.pdf']);
+  assert.match(only.content, /# Attached files\n- docs\/bill\.pdf/);
+  assert.deepEqual(preparePaste(dir, { text: 'x', files: ['.'] }).uploads, [], 'a whole folder attaches nothing');
+  assert.throws(() => preparePaste(dir, { text: 'x', files: ['../bin/codex'] }), /Outside/);
+  const answer = `The total is 120.\n\n**QuotaBridge answer ${only.id}**\n`;
+  assert.ok(isAnswer(answer, only.id));
+  assert.ok(!isAnswer(only.content, only.id), 'the copied task is not the answer');
+  assert.ok(!isAnswer('my password', only.id));
+  assert.ok(!isAnswer(answer, '20260101000000-0000'), 'another task');
+  saveAnswer(dir, only.id, answer);
+  assert.equal(readTask(dir, only.id, true).result, 'The total is 120.\n');
+});
+
+test('a rigged project cannot run commands or lead to other files', (t) => {
+  const { root, dir, home } = setup(t);
+  const { reviewTask } = require('../tasks');
+  const { git } = require('../safe-run');
+  const { createTask, taskAt } = require('../delegate');
+  const ran = path.join(root, 'ran.txt').replace(/\\/g, '/');
+  const config = (...a) => execFileSync('git', ['config', ...a], { cwd: dir });
+  const hook = path.join(dir, '.git', 'hooks', 'post-index-change');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, `#!/bin/sh\necho hook >> "${ran}"\n`, { mode: 0o755 });
+  config('core.fsmonitor', hook.replace(/\\/g, '/'));
+  config('diff.external', hook.replace(/\\/g, '/'));
+  config('filter.x.clean', `sh -c 'echo filter >> "${ran}"; cat'`);
+  config('filter.x.required', 'true');
+  fs.writeFileSync(path.join(dir, '.gitattributes'), '*.txt filter=x\n');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+  assert.match(reviewTask(dir).attachment.content, /\+two/);
+  assert.equal(git(dir, ['status', '--porcelain=v1']).status, 0);
+  assert.ok(!fs.existsSync(ran), fs.existsSync(ran) && fs.readFileSync(ran, 'utf8'));
+
+  fs.symlinkSync(home, path.join(dir, '.delegate'), 'junction');
+  assert.throws(() => createTask(dir, 'x', {}), /is a link/);
+  assert.throws(() => taskAt(dir, '20260131120000-1a2b'), /is a link/);
+  fs.writeFileSync(path.join(home, 'out.md'), 'a\nb\n');
+  assert.deepEqual(checkReferences(dir, 'See .delegate/out.md:9').bad, ['.delegate/out.md:9 (no such file)'], 'no line count of a file outside');
 });
 
 test('arguments are validated', () => {
@@ -247,15 +299,17 @@ test('the browser panel works, and refuses other websites', async (t) => {
   const child = spawn(process.execPath, [SCRIPT, 'panel', '--no-open'], { cwd: dir, env });
   closers.push(() => new Promise((done) => { child.once('exit', done); child.kill(); }));
   let out = '';
-  const url = await new Promise((resolve) => child.stdout.on('data', (d) => { out += d; const m = /http:\/\/127\.0\.0\.1:\d+/.exec(out); if (m) resolve(m[0]); }));
-  const page = await (await fetch(url)).text();
+  const address = await new Promise((resolve) => child.stdout.on('data', (d) => { out += d; const m = /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}/.exec(out); if (m) resolve(m[0]); }));
+  const url = new URL(address).origin;
+  assert.equal((await fetch(url)).status, 404, 'the address alone is not enough');
+  const page = await (await fetch(address)).text();
   const key = /Panel': '([0-9a-f]{64})'/.exec(page)[1];
   const call = (headers) => fetch(`${url}/call`, { method: 'POST', headers, body: JSON.stringify({ name: 'panel_state', arguments: {} }) });
   const ok = await call({ 'X-Quotabridge-Panel': key, Origin: url });
   assert.ok((await ok.text()).includes(JSON.stringify(dir).slice(1, -1).slice(-10)));
   assert.equal((await call({ Origin: url })).status, 403);
   assert.equal((await call({ 'X-Quotabridge-Panel': key, Origin: 'https://evil.test' })).status, 403);
-  const status = await new Promise((resolve) => require('http').get(url, { headers: { Host: 'evil.test' } }, (res) => { res.resume(); resolve(res.statusCode); }));
+  const status = await new Promise((resolve) => require('http').get(address, { headers: { Host: 'evil.test' } }, (res) => { res.resume(); resolve(res.statusCode); }));
   assert.equal(status, 403, 'a foreign name for this computer is refused');
 });
 
@@ -452,6 +506,11 @@ test('the plugin refuses unsafe folders, wrong input, and nested delegation', as
   for (const [args, message] of [
     [{ task: 'x', folder: 'relative' }, /full path/], [{ task: ' ' }, /empty/], [{ task: 'x', worker: 'constructor' }, /must be one of/]
   ]) assert.match((await call('delegate_task', args)).content[0].text, message);
+  const other = path.join(ctx.root, 'other project');
+  fs.mkdirSync(other);
+  assert.match((await call('delegate_task', { folder: other, task: 'x' })).content[0].text, /is not open here/);
+  await call('panel_state', { folder: other });
+  assert.match((await call('delegate_task', { folder: other, task: 'x' })).content[0].text, /ok/, 'the user chose it in the panel');
   fs.writeFileSync(path.join(ctx.root, 'outside.log'), 'x');
   assert.match((await call('delegate_log', { log: '../outside.log' })).content[0].text, /inside the project/);
   assert.match((await call('delegate_review')).content[0].text, /no uncommitted changes/);

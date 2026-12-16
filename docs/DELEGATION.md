@@ -111,7 +111,7 @@ In Claude Code, `/delegate` followed by the task is the surest way, because "del
 node /path/to/quotabridge/quotabridge.js panel /path/to/your/project
 ```
 
-It is the same panel as in Antigravity, for everyone else. Only this computer can open it, and other websites cannot use it. Press Ctrl+C in the terminal to close it; add `--no-open` to open the address yourself.
+It is the same panel as in Antigravity, for everyone else. Its address holds a secret, so other people on your computer and other websites cannot use it. Press Ctrl+C in the terminal to close it; add `--no-open` to open the address yourself.
 
 ### Antigravity panel
 
@@ -188,6 +188,8 @@ Only Antigravity and OpenCode Go report their remaining quota to scripts. For Co
 
 - Tasks are **read-only** unless you pass `--write`, using each app's own read-only or plan mode. In a Git project, the tool compares files before and after and warns about any change Git can see.
 - OpenCode gets a locked-down agent, because it allows everything by default: it can read and list files, edit them only with `--write`, and never run commands. The project's own `opencode.json` is ignored. It cannot open `.env` files or keys, and in a project that has some, it also gets no text search, which would show their content.
+- Git settings and hooks inside a project are switched off while QuotaBridge reads it. The AI apps have their own rules for this, so do not hand over tasks in a project you do not trust.
+- A chat in Antigravity can only use folders that are open there or that you chose in the panel.
 - It never uses the "skip all permissions" options, and only one `--write` task runs per project.
 - It never reads login files. It uses `OPENCODE_API_KEY` only if you set it, and `GEMINI_API_KEY` only after you agreed in `setup`. It hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
 - Tasks and answers stay in `.delegate/` inside the project, which Git ignores. Delete that folder whenever you like.
@@ -240,7 +242,7 @@ Your other assistant can read that short answer instead of all the files. If the
 
 Use this to spend the limits of the Gemini app instead of those of Antigravity. It suits questions, reviews, and plans about files you can name.
 
-**In the panel,** in Antigravity or the browser: choose **Gemini web** as the plan and prepare the task. Press **Copy task** and **Open Gemini**, paste, then copy Gemini's answer into the field below and save it. In a chat, the assistant may offer this itself for long reading tasks. Tell it when you have saved the answer.
+**In the panel,** in Antigravity or the browser: choose **Gemini web** as the plan and prepare the task. Press **Copy and open Gemini**, paste, and send. When you press the copy button under Gemini's answer, the panel picks it up. [All steps](START.md#4-use-your-gemini-web-quota) In a chat, the assistant may offer this itself for long reading tasks. Tell it when you have saved the answer.
 
 **In a terminal:**
 
@@ -250,6 +252,7 @@ node /path/to/quotabridge/quotabridge.js collect <id> --file answer.txt
 ```
 
 - The text holds up to 1 MB. If it is too long to paste, upload the file that is shown.
+- Images, PDFs, and Office files that you name are copied into one folder, so you can drag them into Gemini. Files inside a folder you name are not attached.
 - Files such as `.env` are left out, and well-known key formats are removed. Other secrets are not recognised.
 - Google [may use Gemini chats for training, and people may read some](https://support.google.com/gemini/answer/13594961). Temporary chats are not used for training.
 

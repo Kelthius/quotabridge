@@ -96,4 +96,7 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
 11. **Guided Setup and Google AI Studio (`setup.js`, `delegate.js`):**
    - `setup` checks the installed apps, adds the skill, and runs a test. A free Google API key can do searches and logs, after a check that it costs nothing. A plan that keeps refusing requests is left within seconds.
 12. **Panel in the Browser and Google AI Ultra (`panel.js`, `delegate.js`, `setup.js`):**
-   - `panel` opens the Antigravity panel in a normal browser, on this computer only, with a secret per start and a sandboxed frame. The panel has the colours of the dashboard, and the dashboard shows the local address when there is no tunnel. Ultra members can add their extra allowance in OpenCode.
+   - `panel` opens the Antigravity panel in a normal browser, on this computer only, with a secret per start and a sandboxed frame. The panel has the colours of the dashboard, and the dashboard shows the local address when there is no tunnel.
+13. **Shorter Way to Gemini Web, Images, and a Security Review (`webchat.js`, `safe-run.js`):**
+   - The panel picks up the answer when you copy it in Gemini. Images, PDFs, and Office files can go along, and `read_file` shows images to a connected web AI.
+   - Fixed after a review: Git settings and hooks of a project could run commands during a task, planted links in `.delegate` could lead to other files, another user of the same computer could open the browser panel, and a chat could name a project that was not open. Ultra members can add their extra allowance in OpenCode.

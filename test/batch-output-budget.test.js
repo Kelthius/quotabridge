@@ -124,3 +124,13 @@ test('batch enforces the default and maximum budgets with ranged reads', async t
     assert.ok(bodies(text).every(s => s.endsWith(marker)));
   }
 });
+
+test('read_file shows real images, and treats a wrongly named file as text', async t => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const registry = workspace(t, { 'fake.png': 'just text', 'dot.png': png });
+  const res = await registry.callToolDetailed('read_file', { path: 'dot.png' });
+  assert.deepEqual(res.image, { data: png.toString('base64'), mimeType: 'image/png' });
+  const fake = await registry.callToolDetailed('read_file', { path: 'fake.png' });
+  assert.equal(fake.image, undefined);
+  assert.match(fake.text, /just text/);
+});

@@ -1549,7 +1549,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
             }
           }
           const res = await toolRegistry.callToolDetailed(params.name, params.arguments, sessionId, source, userAgent, authCtx, { signal });
-          return { content: [{ type: 'text', text: res.text }], isError: !!res.isError };
+          return { content: [{ type: 'text', text: res.text }, ...(res.image ? [{ type: 'image', ...res.image }] : [])], isError: !!res.isError };
         } catch (err) {
           return { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true };
         } finally {

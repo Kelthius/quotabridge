@@ -9,13 +9,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const { fileURLToPath } = require('url');
 
 // Installed, everything sits in one folder; in the repository, the shared files are one level up.
 const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
 const core = require(path.join(APP_DIR, 'delegate.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
+const { killTree } = require(path.join(APP_DIR, 'safe-run.js'));
+const webchat = require(path.join(APP_DIR, 'webchat.js'));
 
 const { KINDS } = require(path.join(APP_DIR, 'routes.js'));
 
@@ -29,6 +31,8 @@ const WORKER_NAMES = Object.keys(core.WORKERS);
 
 const children = new Map(); // task id -> running process
 let roots = [];
+const chosen = new Set(); // folders the user picked in the panel
+let watch = null; // { id, stop }: waiting for you to copy the answer in Gemini
 
 class InputError extends Error {}
 
@@ -51,6 +55,14 @@ function projectFolder(input) {
   return dir;
 }
 
+/** The AI may only name open folders: a hidden instruction in a file must not reach your other projects. */
+function openFolder(input) {
+  const dir = projectFolder(input);
+  const inside = root => { const rel = path.relative(root, dir); return !rel.startsWith('..') && !path.isAbsolute(rel); };
+  if (roots.length && ![...roots, ...chosen].some(inside)) throw new InputError(`${dir} is not open here. Open it in Antigravity, or choose it in the QuotaBridge panel`);
+  return dir;
+}
+
 // --- Tasks -------------------------------------------------------------------
 
 function checkTask(task) {
@@ -62,7 +74,7 @@ function checkTask(task) {
 function startTask({ folder, task, worker, kind }, write, make) {
   // A worker that has this plugin as well must not pass its task on.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
-  const dir = projectFolder(folder);
+  const dir = openFolder(folder);
   if (!make) checkTask(task);
   if (kind !== undefined && !KINDS.includes(kind)) throw new InputError(`"kind" must be one of: ${KINDS.join(', ')}`);
   if (worker !== undefined && worker !== 'auto' && !WORKER_NAMES.includes(worker)) {
@@ -96,7 +108,7 @@ async function cancelTask(id) {
   const child = children.get(id);
   if (!child) throw new InputError('This task was not started from this window, or it has already finished');
   child.cancelled = true;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+  if (process.platform === 'win32') killTree(child.pid);
   else child.kill('SIGTERM'); // quotabridge.js then stops its worker
   await child.finished; // so the next look shows "cancelled"
 }
@@ -113,7 +125,7 @@ async function waitForTask(dir, id, seconds) {
 function describeTask(t) {
   const who = `${t.worker || 'no worker yet'}${t.model ? ` (${t.model})` : ''}`;
   if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
-  if (t.state === 'web') return `Task ${t.id} waits for the user. They copy it into Gemini web and paste the answer back in the QuotaBridge panel. Ask them to tell you when it is done, then call delegate_result with this id.`;
+  if (t.state === 'web') return `Task ${t.id} waits for the user. In the QuotaBridge panel they copy it into Gemini, and the answer comes back when they copy it there. Ask them to tell you when it is done, then call delegate_result with this id.`;
   const parts = [t.worker === 'web' ? `Task ${t.id}: answered in a web chat.` : `Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
   if (t.result) parts.push(t.result.trim());
   parts.push(...core.describeChecks(t));
@@ -136,7 +148,7 @@ function getOverview(refresh) {
   return overview.promise;
 }
 
-function folderState(folder) {
+function folderState(folder, choose) {
   const recent = core.recentProjects();
   let current = folder || roots[0] || recent[0] || '';
   let problem = '';
@@ -144,7 +156,8 @@ function folderState(folder) {
   if (current) {
     try {
       current = projectFolder(current);
-      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id) }));
+      if (choose) chosen.add(current);
+      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), watching: watch?.id === t.id }));
     } catch (e) { problem = e.message; }
   }
   return { folder: current, problem, folders: [...new Set([...roots, ...recent])], tasks };
@@ -187,7 +200,7 @@ const delegate = (write, make, kind) => async (args) => {
 /** Prepares a task for a person to copy. Nothing is sent from here. */
 async function prepareWebTask({ folder, task, files, source, log }) {
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
-  const dir = projectFolder(folder);
+  const dir = openFolder(folder);
   let input;
   if (source === 'review') input = reviewTask(dir, String(task || ''));
   else if (source === 'log') input = { ...logTask(logFile(dir, log), String(task || '')), files: [] };
@@ -272,7 +285,7 @@ const TOOLS = [
       properties: {
         folder: folderInput,
         task: { type: 'string', description: 'A complete brief. Gemini web sees only this text and the files.' },
-        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Files or folders inside the project to include, at most 1 MB together. Files with credentials are left out.' }
+        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Files or folders inside the project to include, at most 1 MB of text together. Images, PDFs, and Office files that are named one by one are attached by the user. Files with credentials are left out.' }
       },
       required: ['task', 'files'],
       additionalProperties: false
@@ -293,7 +306,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: true },
     async run(args) {
-      const dir = projectFolder(args.folder);
+      const dir = openFolder(args.folder);
       const { rel } = core.taskAt(dir, args.id);
       if (!fs.existsSync(path.join(dir, rel))) throw new InputError(`No task ${args.id} in ${dir}`);
       return taskAnswer(dir, await waitForTask(dir, args.id, args.wait_seconds ?? 45));
@@ -305,7 +318,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { folder: folderInput }, additionalProperties: false },
     annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder) }; }
+    async run({ folder }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, true) }; }
   },
   {
     name: 'panel_quota',
@@ -333,10 +346,30 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     _meta: appOnly,
     async run({ folder, id }) {
-      const dir = projectFolder(folder);
+      const dir = openFolder(folder);
       const file = path.join(dir, core.taskAt(dir, id).rel, 'for-web-chat.md');
       if (!fs.existsSync(file)) throw new InputError(`Task ${id} was not prepared for pasting`);
-      return { content: [{ type: 'text', text: 'Text to copy' }], structuredContent: { text: fs.readFileSync(file, 'utf8'), file } };
+      return { content: [{ type: 'text', text: 'Text to copy' }], structuredContent: { text: fs.readFileSync(file, 'utf8'), file, uploads: core.uploadsOf(dir, id).names, app: !!webchat.geminiApp() } };
+    }
+  },
+  {
+    name: 'panel_web_open',
+    description: 'For the QuotaBridge panel: opens the Gemini app or the folder with files to attach, and waits for the answer the user copies.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' }, open: { type: 'string', enum: ['app', 'files', 'nothing'] }, wait: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ folder, id, open, wait }) {
+      const dir = openFolder(folder);
+      if (core.readTask(dir, id).state !== 'web') throw new InputError(`Task ${id} does not wait for an answer`);
+      if (open === 'files') webchat.openOnDesktop(core.uploadsOf(dir, id).folder);
+      if (open === 'app' && webchat.geminiApp()) webchat.openOnDesktop(webchat.geminiApp());
+      if (wait !== undefined) {
+        watch?.stop();
+        watch = wait ? { id, stop: webchat.watchForAnswer(id, (answer) => {
+          watch = null;
+          try { if (answer && core.readTask(dir, id).state === 'web') core.saveAnswer(dir, id, answer); } catch {} // the user can still paste it
+        }) } : null;
+      }
+      return { content: [{ type: 'text', text: 'Opened' }], structuredContent: { watching: !!watch } };
     }
   },
   {
@@ -345,7 +378,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' }, answer: { type: 'string' } }, required: ['id', 'answer'], additionalProperties: false },
     _meta: appOnly,
     async run({ folder, id, answer }) {
-      const dir = projectFolder(folder);
+      const dir = openFolder(folder);
+      if (watch?.id === id) { watch.stop(); watch = null; }
       core.saveAnswer(dir, id, String(answer));
       return taskAnswer(dir, core.readTask(dir, id, true));
     }

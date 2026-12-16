@@ -12,6 +12,18 @@ const {
 } = require('../shared/fs-helpers');
 const { formatBytesShort, safePrefix, sanitizeFsError } = require('../shared/output');
 
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/** The picture itself for AIs that can see, or null if the content is not what the name says. */
+async function readImage(abs) {
+  const { size } = await fs.promises.stat(abs);
+  if (size > MAX_IMAGE_BYTES) throw new Error(`This image is larger than ${formatBytesShort(MAX_IMAGE_BYTES)}. Ask the user for a smaller copy.`);
+  const raw = await fs.promises.readFile(abs);
+  const head = raw.toString('latin1', 0, 12);
+  const mimeType = head.startsWith('\x89PNG') ? 'image/png' : head.startsWith('\xff\xd8\xff') ? 'image/jpeg' : head.startsWith('GIF8') ? 'image/gif' : /^RIFF....WEBP/s.test(head) ? 'image/webp' : '';
+  return mimeType ? { size, mimeType, data: raw.toString('base64') } : null;
+}
+
 const tools = [
     {
       name: 'read_file',
@@ -35,7 +47,7 @@ const tools = [
 
       },
       category: 'File Read',
-      description: 'Read a UTF-8 text file from the project folder. Returns compact line-numbered content (N|line). Full reads soft-cap at 350 lines / 25 KB; pass start_line and end_line (1-based inclusive) to read specific slices (capped at 1,000 lines / 60 KB per call).',
+      description: 'Read a UTF-8 text file from the project folder, or look at a PNG, JPEG, GIF, or WebP image up to 4 MB. Returns compact line-numbered content (N|line). Full reads soft-cap at 350 lines / 25 KB; pass start_line and end_line (1-based inclusive) to read specific slices (capped at 1,000 lines / 60 KB per call).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -52,6 +64,8 @@ const tools = [
         const rel = deps.pathGuard.relOf(abs);
         let rawText;
         try {
+          const image = /\.(png|jpe?g|gif|webp)$/i.test(abs) ? await readImage(abs) : null;
+          if (image) return { text: `Image: ${rel} (${formatBytesShort(image.size)}). The picture is attached, except in a batch: there, call read_file on its own.`, image: { data: image.data, mimeType: image.mimeType }, meta: { path: rel } };
           rawText = await readTextFileAsync(abs);
         } catch (err) {
           if (err && err.code === 'ENOENT') {

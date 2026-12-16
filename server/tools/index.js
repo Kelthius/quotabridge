@@ -259,7 +259,7 @@ function createToolRegistry({
     const meta = isRich ? (raw.meta || null) : null;
     const isError = !!(isRich && raw.isError);
     const error = isError ? redactProjectRoot(raw.error || text, projectRoot, canonicalRoot) : '';
-    return { text, meta, isError, error };
+    return { text, meta, isError, error, image: isRich ? raw.image : undefined };
   }
 
   const deps = {
@@ -460,9 +460,9 @@ function createToolRegistry({
         onBatchProgress,
         recordSnapshot: (entries, unavailableReason) => snapshots.recordCallSnapshot(id, name, entries, unavailableReason)
       };
-      const { text, meta, isError, error } = await runSingleToolCore(tool, normalizedArgs, ctx, projectRoot, canonicalRoot);
+      const { text, meta, isError, error, image } = await runSingleToolCore(tool, normalizedArgs, ctx, projectRoot, canonicalRoot);
       onCallCompleted(name, !isError, Date.now() - t0, { id, ts, args: normalizedArgs, meta, result: text, error, sessionId, source, userAgent, authKind: authCtx?.kind || '', scope: authCtx?.scope || '', clientId: authCtx?.clientId || '' });
-      return { text, meta, isError, error };
+      return { text, meta, isError, error, image };
     } catch (err) {
       const safeMsg = redactProjectRoot(err && err.message ? err.message : String(err), projectRoot, canonicalRoot);
       onCallCompleted(name, false, Date.now() - t0, { id, ts, args: toolArgs, error: safeMsg, sessionId, source, userAgent, authKind: authCtx?.kind || '', scope: authCtx?.scope || '', clientId: authCtx?.clientId || '' });

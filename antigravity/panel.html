@@ -25,6 +25,10 @@
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 70% 320px at 50% -60px, var(--glow), transparent 75%) no-repeat var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
   main { max-width: 860px; margin: 0 auto; padding: 24px 16px 32px; }
+  .steps { margin: 12px 0; padding-left: 22px; }
+  .steps li + li { margin-top: 4px; border: 0; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .check input { accent-color: #f59e0b; width: 16px; height: 16px; margin: 0; }
   h1 { font: 700 30px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 0 0 4px;
     color: transparent; background: linear-gradient(180deg, light-dark(#d9480f, #fde68a) 10%, light-dark(#b93c0a, #f59e0b) 55%, light-dark(#7c1d05, #d9480f) 95%); -webkit-background-clip: text; background-clip: text; }
   .tagline { text-align: center; color: var(--muted); margin: 0 0 20px; }
@@ -105,7 +109,7 @@
       <label class="field gap" for="task" id="taskLabel">Task</label>
       <textarea id="task"></textarea>
       <p class="note" id="hint"></p>
-      <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas</label><input type="text" id="files" spellcheck="false" placeholder="src/cart.js, docs"></div>
+      <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas. Images, PDFs, and Office files work too</label><input type="text" id="files" spellcheck="false" placeholder="src/cart.js, docs"></div>
       <div class="row">
         <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"></select></div>
         <button type="submit" class="primary" id="startButton">Start task</button>
@@ -195,7 +199,8 @@ function drawQuota({ workers, orders: byKind }) {
         el('span', { className: 'reset', textContent: l.resets ? `Resets ${when(l.resets)}` : '' })));
     }
     return card;
-  }));
+  }), el('div', { className: 'plan' }, el('b', { textContent: 'Gemini web' }),
+    el('span', { className: 'note', textContent: 'You copy and paste. Google shows what is left only in Gemini itself: Settings, then Usage Limits.' })));
   const chosen = $('worker').value || 'auto';
   $('worker').replaceChildren(el('option', { value: 'auto', textContent: 'Automatic' }),
     ...workers.map(w => el('option', { value: w.name, textContent: PLAN_NAMES[w.name] || w.name, disabled: !w.installed })),
@@ -288,22 +293,40 @@ function copyText(text) {
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
 }
 
+let pickUp = true; // the checkbox below
+
 function drawWeb(t) {
+  const pack = packs.get(t.id);
   const note = el('p', { className: 'note', role: 'status' });
-  const copy = el('button', { type: 'button', className: 'primary', textContent: 'Copy task', disabled: !packs.has(t.id) });
-  copy.onclick = () => copyText(packs.get(t.id).text).then(
-    () => { note.textContent = 'Copied. Paste it into Gemini.'; },
-    () => { note.textContent = `Copying is blocked here. Upload this file to Gemini instead: ${packs.get(t.id).file}`; });
-  const size = () => { note.textContent = `About ${Math.ceil(packs.get(t.id).text.length / 4).toLocaleString()} tokens. If it is too long to paste, upload this file: ${packs.get(t.id).file}`; };
-  if (packs.has(t.id)) size();
-  else run(async () => { packs.set(t.id, await call('panel_web_text', { folder, id: t.id })); copy.disabled = false; size(); });
-  const visit = el('button', { type: 'button', textContent: 'Open Gemini', onclick: () => {
-    note.textContent = `If your browser does not open, go to ${GEMINI_URL}`;
-    request('ui/open-link', { url: GEMINI_URL }).catch(() => {}); // the address above is the way out
+  const button = (key, props) => { const b = el('button', { type: 'button', ...props }); b.dataset.focus = `${key}-${t.id}`; return b; };
+  const small = text => el('p', { className: 'note', textContent: text });
+  if (!pack) run(async () => { packs.set(t.id, await call('panel_web_text', { folder, id: t.id })); drawn = ''; drawState(last); });
+
+  // Copying must follow the click directly, so it comes first.
+  const go = app => copyText(pack.text).then(() => true, () => false).then(copied => run(async () => {
+    if (!app) request('ui/open-link', { url: GEMINI_URL }).catch(() => {}); // the address below is the way out
+    await call('panel_web_open', { folder, id: t.id, open: app ? 'app' : 'nothing', wait: pickUp });
+    note.textContent = copied ? `Copied. ${app ? '' : `If Gemini did not open, go to ${GEMINI_URL}`}` : `Copying is blocked here. Upload this file to Gemini instead: ${pack.file}`;
+  }));
+  const actions = el('div', { className: 'actions' },
+    button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => go(false) }));
+  if (pack?.app) actions.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => go(true) }));
+  const files = pack?.uploads || [];
+  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => run(() => call('panel_web_open', { folder, id: t.id, open: 'files' })) }));
+
+  const check = el('input', { type: 'checkbox', checked: pickUp, onchange: () => {
+    pickUp = check.checked;
+    if (t.watching || pickUp) run(async () => { await call('panel_web_open', { folder, id: t.id, wait: pickUp }); await poll(); });
   } });
+  check.dataset.focus = `pick-${t.id}`;
+  const steps = el('ol', { className: 'steps' },
+    el('li', { textContent: `Paste it into Gemini (Ctrl+V, on a Mac Cmd+V)${files.length ? ', but do not send it yet' : ' and send it'}.` }),
+    ...(files.length ? [el('li', { textContent: `Drag ${files.length === 1 ? 'this file' : `these ${files.length} files`} in as well, then send: ${files.join(', ')}` })] : []),
+    el('li', { textContent: "When Gemini is done, press the copy button under its answer. It then appears here by itself." }));
+
   const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(t.id) || '', oninput: () => drafts.set(t.id, answer.value) });
   answer.dataset.focus = answer.id;
-  const save = el('button', { type: 'button', textContent: 'Save answer', onclick: () => {
+  const save = button('save', { textContent: 'Save answer', onclick: () => {
     if (!answer.value.trim()) { note.textContent = 'Paste the answer first.'; answer.focus(); return; }
     run(async () => {
       save.disabled = true;
@@ -314,12 +337,14 @@ function drawWeb(t) {
       } finally { save.disabled = false; }
     });
   } });
-  copy.dataset.focus = `copy-${t.id}`; visit.dataset.focus = `open-${t.id}`; save.dataset.focus = `save-${t.id}`;
   return [
-    el('div', { className: 'actions' }, copy, visit), note,
-    el('p', { className: 'note', textContent: 'Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.' }),
-    el('label', { className: 'field gap', htmlFor: answer.id, textContent: "Gemini's answer" }), answer,
-    el('div', { className: 'actions' }, save)
+    actions, note, steps,
+    el('p', { className: `note${t.watching ? ' ok' : ''}`, role: 'status', textContent: t.watching ? 'Waiting for your copied answer (up to 15 minutes).' : '' }),
+    el('label', { className: 'check' }, check, 'Pick up the answer when I copy it'),
+    small('For this, QuotaBridge looks at your clipboard while it waits. It only takes a text that ends with the number of this task and ignores everything else.'),
+    el('label', { className: 'field gap', htmlFor: answer.id, textContent: 'Or paste the answer yourself' }), answer,
+    el('div', { className: 'actions' }, save),
+    small(`${pack ? `About ${Math.ceil(pack.text.length / 4).toLocaleString()} tokens. If it is too long to paste, upload this file: ${pack.file}. ` : ''}Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.`)
   ];
 }
 
@@ -449,7 +474,7 @@ showKind();
   await run(() => poll());
   let ticks = 0;
   setInterval(() => {
-    const busy = last?.tasks.some(t => t.state === 'running');
+    const busy = last?.tasks.some(t => t.state === 'running' || t.watching);
     if (!document.hidden && folder && (busy || ++ticks % 4 === 0)) run(() => poll());
   }, 2000);
 })();

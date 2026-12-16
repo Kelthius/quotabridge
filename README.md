@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#set-it-up-in-3-steps"><b>Set up</b></a> &bull;
   <a href="#get-the-most-from-google-ai-pro-or-ultra"><b>Google AI Pro and Ultra</b></a> &bull;
+  <a href="docs/START.md"><b>Tutorial</b></a> &bull;
   <a href="#use-it">Use it</a> &bull;
   <a href="#how-it-works">How it works</a> &bull;
   <a href="#connect-a-web-ai">Connect a web AI</a> &bull;
@@ -25,9 +26,9 @@
 
 It starts each provider's official app with your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
-![Terminal recording: QuotaBridge sends a review of src/cart.js to Codex, which finds two bugs. A second task with --write fixes both, and git diff shows the changes.](docs/images/demo.gif)
+![Step-by-step recording of the panel. First, a task is written and started, and the answer appears. Then a task for Gemini web: choose it as the plan, name the files, copy, paste into Gemini, copy the answer there, and it appears in the panel.](docs/images/demo.gif)
 
-*A sample project with two planted bugs, handed to Codex. The output is real; only the waiting (22 and 45 seconds) is shortened.*
+*A real run in the panel with a sample project and sample quota numbers. The waiting is shortened, and the Gemini page is a simplified drawing with a sample answer. Every step in words: [Start here](docs/START.md).*
 
 ---
 
@@ -73,7 +74,7 @@ node quotabridge.js panel /path/to/your/project
 
 ![The QuotaBridge panel: remaining quota of each plan, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste.](docs/images/panel.png)
 
-*The panel with a sample project and sample numbers. Only your own computer can open it.*
+*The panel with a sample project and sample numbers. The address is secret, so only you can open it.*
 
 Something not working? `node quotabridge.js setup --check` shows what is ready and what is missing, and changes nothing.
 
@@ -86,7 +87,7 @@ Something not working? `node quotabridge.js setup --check` shows what is ready a
 </p>
 
 - **Antigravity** has two groups of models with their own weekly and 5-hour limits. Tasks from your chat go to the other group first.
-- **Gemini web** has [its own limits](https://support.google.com/gemini/answer/16275805): 4 times the normal ones on Pro, and 5 or 20 times those of Pro on Ultra. Google offers no official way to automate it, so you copy and paste. The panel prepares everything.
+- **Gemini web** has [its own limits](https://support.google.com/gemini/answer/16275805): 4 times the normal ones on Pro, and 5 or 20 times those of Pro on Ultra. You paste the task there and copy the answer; the panel does the rest. Images, PDFs, and Office files work too. [Why it is not fully automatic](docs/START.md#can-gemini-web-be-fully-automatic)
 - **Google AI Studio** is free for anyone, with a daily limit. It is sometimes overloaded and not for confidential code.
 - **AI Ultra members** get an [extra monthly allowance](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) for Gemini 4 in OpenCode, a trial until 9 January 2027. [What to know before turning it on](docs/DELEGATION.md#google-ai-ultra-extra)
 - **Family members** [share one Antigravity limit](https://support.google.com/googleone/answer/9004015). The Claude models need a paid plan, not a free trial.
@@ -95,7 +96,7 @@ Something not working? `node quotabridge.js setup --check` shows what is ready a
 
 1. Work in Antigravity as usual.
 2. Say `/delegate` for searching, summarizing, and logs. These go to a quick or free model.
-3. For one big question about many files, choose **Gemini web** as the plan in the QuotaBridge panel. It copies the task and the files for you.
+3. For one big question about many files, choose **Gemini web** as the plan in the QuotaBridge panel. It copies the task and the files for you, and picks up the answer.
 4. Keep Antigravity's strong models for writing code and for checking.
 
 Small tasks are not worth handing over: explaining them costs more than doing them.
@@ -259,6 +260,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 
 | Document | Contents |
 |---|---|
+| [docs/START.md](docs/START.md) | Start here: the first tasks step by step, and questions about Gemini web |
 | [docs/DELEGATION.md](docs/DELEGATION.md) | Hand tasks to your other AI plans (Gemini, Codex, Claude) with one command, a ready-made skill, or a web chat |
 | [docs/MODELS.md](docs/MODELS.md) | Which model does which kind of task, with benchmarks, our own tests, and their limits |
 | [docs/TUTORIAL.md](docs/TUTORIAL.md) | Complete hands-on tutorial: install, local-only run, `.quotabridgeignore`, all client setups, approval gate, safe testing, production hygiene, troubleshooting |
