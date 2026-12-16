@@ -19,13 +19,13 @@ In the Antigravity desktop app, open **Plugins → QuotaBridge**. Or open it in 
 node /path/to/quotabridge/quotabridge.js panel /path/to/your/project
 ```
 
-**Quota left** shows how much remains in each Antigravity group and when it resets.
+At the top, check that the right project is chosen. Below it you see how much is left in each Antigravity group. **Quota left**, at the bottom, also shows when it resets.
 
 ## 3. Hand over your first task
 
 1. Under **What to do**, keep "Find or summarize something".
 2. Write the task. The other AI does not see your chat, so name the files and the answer you want: `What does each function in src/cart.js do? One line each, cite path:line.`
-3. Press **Start task**. "Automatic" picks a fitting plan that still has quota.
+3. Press **Start task**. The line below it names the project the task runs in. "Automatic" picks a fitting plan that still has quota.
 4. The answer appears under **Tasks in this project**.
 
 In an Antigravity chat, the same works with `/delegate` followed by the task.

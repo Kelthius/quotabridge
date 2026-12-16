@@ -119,3 +119,9 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - The panel stays on the project you choose, and a Gemini answer no longer stays on "Loading…".
    - Attachments from different folders no longer replace each other.
    - If the system does not end a task, "Stop" says so after 8 seconds.
+20. **`1.0.0-beta.4`, Fixes from a Third Independent Review:**
+   - While "Other folder…" was open, "Start" still used the old project. Now it waits until the new folder is confirmed, and the panel names the project next to the button.
+   - Looking at a project in the panel no longer gives chats access to it. Only choosing it does, until Antigravity or the panel closes.
+   - OpenCode 1 is refused also when a task names a model. It would ignore the read-only rules.
+   - The panel shows the task form first, works also when the quota check fails, keeps error messages, fits narrow windows, and can delete finished tasks.
+   - "Stop" can no longer hang on Windows, and a crash cannot leave a half-written task status.

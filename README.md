@@ -95,7 +95,7 @@ node quotabridge.js panel /path/to/your/project
 <summary><strong>See the whole panel</strong></summary>
 
 <p align="center">
-  <img src="docs/images/panel.png" alt="The QuotaBridge panel: remaining quota of each plan, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste." width="480">
+  <img src="docs/images/panel.png" alt="The QuotaBridge panel: the project with the quota that is left, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste." width="480">
 </p>
 
 Sample project and sample numbers. The panel has its own secret address, so only you can open it.

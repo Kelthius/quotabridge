@@ -157,17 +157,18 @@ function getOverview(refresh) {
   return overview.promise;
 }
 
-function folderState(folder, fromPanel) {
+/** Looking at a project is not choosing it: only `choose`, a click in the panel, opens one for tasks. */
+function folderState(folder, { fromPanel = false, choose = false } = {}) {
   const recent = core.recentProjects();
-  let current = folder || roots[0] || (fromPanel && recent[0]) || '';
+  let current = folder || roots[0] || '';
   let problem = '';
   let tasks = [];
   if (current) {
     try {
-      if (fromPanel) chosen.add(current = projectFolder(current));
-      else current = openFolder(current);
+      if (fromPanel && choose) chosen.add(projectFolder(current));
+      current = openFolder(current);
       tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), watching: watch?.id === t.id }));
-    } catch (e) { problem = e.message; }
+    } catch (e) { problem = e.message; current = ''; }
   }
   return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? recent : [])])], tasks };
 }
@@ -324,10 +325,10 @@ const TOOLS = [
   {
     name: 'panel_state',
     description: 'For the QuotaBridge panel: folders and tasks, without quota.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' } }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, choose: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder, key }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, key === PANEL_KEY) }; }
+    async run({ folder, key, choose }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, { fromPanel: key === PANEL_KEY, choose: choose === true }) }; }
   },
   {
     name: 'panel_quota',
@@ -391,6 +392,19 @@ const TOOLS = [
       if (watch?.id === id) { watch.stop(); watch = null; }
       core.saveAnswer(dir, id, String(answer));
       return taskAnswer(dir, core.readTask(dir, id, true));
+    }
+  },
+  {
+    name: 'panel_delete',
+    description: 'For the QuotaBridge panel: deletes one task, or all finished ones, with their answers.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, id: { type: 'string' } }, required: ['key'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ folder, key, id }) {
+      if (key !== PANEL_KEY) throw new InputError('Only the QuotaBridge panel can delete tasks. Close it and open it again');
+      const dir = openFolder(folder);
+      const deleted = core.deleteTasks(dir, id);
+      if (watch && deleted.includes(watch.id)) { watch.stop(); watch = null; }
+      return { content: [{ type: 'text', text: `Deleted ${deleted.length}` }], structuredContent: { deleted: deleted.length } };
     }
   },
   {

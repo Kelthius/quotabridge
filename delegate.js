@@ -374,7 +374,17 @@ function readJsonFile(file) {
 /** Every task keeps its progress in status.json, so other programs can follow it. */
 function saveStatus(task, patch) {
   const file = path.join(task.dir, task.rel, 'status.json');
-  fs.writeFileSync(file, JSON.stringify({ ...readJsonFile(file), ...patch }, null, 2) + '\n');
+  const text = JSON.stringify({ ...readJsonFile(file), ...patch }, null, 2) + '\n';
+  // Written beside it and then swapped, so nobody reads half a file and a crash keeps the old one.
+  const next = `${file}.${process.pid}`;
+  fs.writeFileSync(next, text);
+  for (let attempt = 0; ; attempt++) {
+    try { fs.renameSync(next, file); return; } catch (e) {
+      // Windows refuses the swap while another program reads the file.
+      if (attempt >= 20) { fs.rmSync(next, { force: true }); throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
 }
 
 function isRunning(pid) {
@@ -405,6 +415,17 @@ function listTasks(dir, limit = 30) {
   let names = [];
   try { names = fs.readdirSync(path.join(dir, WORK_DIR)); } catch {}
   return names.filter(n => ID_RE.test(n)).sort().reverse().slice(0, limit).map(id => readTask(dir, id));
+}
+
+/** Deletes one task, or every finished one. Running tasks and anything that is not a task stay. */
+function deleteTasks(dir, id) {
+  const all = id ? [id] : listTasks(dir, Infinity).filter(t => !['running', 'web'].includes(t.state)).map(t => t.id);
+  for (const one of all) {
+    const task = taskAt(dir, one);
+    if (readTask(dir, one).state === 'running') throw new Error('This task is still running. Stop it first');
+    fs.rmSync(path.join(dir, task.rel), { recursive: true, force: true, maxRetries: 3 });
+  }
+  return all;
 }
 
 // --- Recently used projects (offered in the Antigravity panel) ---------------
@@ -472,10 +493,13 @@ function openCodeEnv(write, search) {
   };
 }
 
-async function pickOpenCodeModel(bin, name, kind) {
+/** Version 1 has other permission names and would ignore the rules above, so it never runs, whatever model was asked for. */
+async function needOpenCode2(bin) {
   const version = await runProcess(bin, ['--version'], { cwd: os.homedir(), timeoutMs: 30000 });
-  // Version 1 has other permission names and would ignore the rules above.
   if (!(Number(version.stdout.match(/(\d+)\.\d+/)?.[1]) >= 2)) throw new Error('OpenCode 2 or newer is needed. Run "opencode upgrade"');
+}
+
+async function pickOpenCodeModel(bin, name, kind) {
   const { stdout } = await runProcess(bin, ['models'], { cwd: os.homedir(), timeoutMs: 45000, env: { ...openCodeEnv(false), ...providerEnv(name) } });
   const provider = PROVIDERS[name];
   // "free" and "contributor" models may use requests for training.
@@ -544,7 +568,7 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
   } else if (Object.hasOwn(PROVIDERS, name)) {
     const studio = name === 'aistudio' ? aiStudioState() : name === 'ultra' ? ultraState(await openCodeAccounts()) : null;
     if (studio && !studio.ready) return { ok: false, text: '', error: studio.note };
-    try { model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
+    try { await needOpenCode2(bin); model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Started without the shared background service, which would not see these settings.
     res = await runProcess(bin, ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'quotabridge', '--model', model],
       { ...opts, input: task.brief, env: { ...openCodeEnv(write, !hasSecretFiles(task.dir)), ...providerEnv(name) }, giveUp: tooBusy });
@@ -587,7 +611,10 @@ function treeState(dir) {
 
 const MAX_STAMPS = 50000;
 
-/** Size and time of every file, also without Git and for files Git ignores. null: too many, or not readable. */
+/**
+ * Size and time of every file, also without Git and for files Git ignores. Not their content: a worker
+ * that puts back both would go unnoticed. Takes about half a second for 10,000 files. Without `text`, `problem` says why.
+ */
 function fileStamps(dir) {
   const stamps = [];
   const walk = (folder) => {
@@ -598,12 +625,14 @@ function fileStamps(dir) {
         const st = fs.lstatSync(file);
         stamps.push(`${file}|${st.size}|${st.mtimeMs}`);
       }
-      if (stamps.length > MAX_STAMPS) throw new Error('too many files');
+      if (stamps.length > MAX_STAMPS) throw Object.assign(new Error(), { tooMany: true });
     }
   };
-  try { walk(dir); } catch { return null; }
-  return stamps.join('\n');
+  try { walk(dir); } catch (e) { return { problem: e.tooMany ? `This project has more than ${MAX_STAMPS.toLocaleString('en')} files, too many to check for half-finished changes` : 'Not every file could be checked for half-finished changes' }; }
+  return { text: stamps.join('\n') };
 }
+
+const unsure = (before, after) => before.problem || after.problem || (before.text === after.text ? '' : 'Files changed before it failed');
 
 function releaseLock(dir, pid) {
   const file = path.join(dir, WORK_DIR, 'write.lock');
@@ -699,15 +728,14 @@ async function runWorkers(task, opts) {
       console.log(`\n--- ${name}${res.model ? ` (${res.model})` : ''}, ${seconds} s, task ${task.id}`);
       for (const line of describeChecks(checks)) console.log(line);
       if (changed) console.log(`${write ? 'Files now changed in Git (review with "git diff")' : `WARNING: ${warning.toLowerCase()}`}:\n${after?.files || ''}`);
-      else if (write && before) console.log('No files were changed.');
+      else if (write && before) console.log('Git shows no changed files.');
       return 0;
     }
     console.error(`${name} failed: ${res.error}`);
     errors.push(`${name}: ${res.error}`);
     // A half-finished edit must be looked at, not continued by a second agent.
     const reason = res.stuck ? 'It may still be working'
-      : changed || (write && stamps && stamps !== fileStamps(dir)) ? 'Files changed before it failed'
-        : write && !stamps ? 'This project is too large to check for half-finished changes' : '';
+      : changed ? 'Files changed before it failed' : write ? unsure(stamps, stamps.problem ? stamps : fileStamps(dir)) : '';
     if (res.stuck && write) keepLock(dir, res.stuck);
     if (reason) errors.push(`${reason}, so no other worker was tried`);
     saveStatus(task, { ...summary, error: errors.join('\n') });
@@ -914,5 +942,5 @@ function start(argv) {
 
 module.exports = {
   UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, deleteTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

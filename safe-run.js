@@ -44,8 +44,8 @@ function git(dir, args) {
   return spawnSync(bin, [...off, args[0], ...extra, ...args.slice(1)], options(dir));
 }
 
-/** Windows only: ends a program and everything it started. */
-const killTree = pid => spawnSync(systemFile('System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+/** Windows only: ends a program and everything it started. Callers check that it really ended. */
+const killTree = pid => spawnSync(systemFile('System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
 
 /** The system can refuse to end a program. After this time we say so instead of waiting on. */
 const STOP_WAIT_MS = 8000;

@@ -586,7 +586,7 @@ async function connectAs({ root, env, closers }, folders, extraEnv = {}) {
   const request = (method, params) => new Promise((resolve) => { waiting.set(++id, resolve); send({ id, method, params }); });
   await request('initialize', { protocolVersion: '2025-11-25', capabilities: folders ? { roots: {} } : {} });
   send({ method: 'notifications/initialized' });
-  return { request, call: (name, args) => request('tools/call', { name, arguments: args }) };
+  return { setFolders: (list) => { folders = list; send({ method: 'notifications/roots/list_changed' }); return new Promise(r => setTimeout(r, 600)); }, request, call: (name, args) => request('tools/call', { name, arguments: args }) };
 }
 
 test('a failed edit is never continued by a second worker, also without Git or in ignored files', (t) => {
@@ -620,7 +620,8 @@ test('a chat can only use open folders, and cannot choose another one itself', a
   assert.ok((await open.call('delegate_task', task(other))).isError);
   const page = (await open.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text;
   const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec(page)[1];
-  assert.equal((await open.call('panel_state', { folder: other, key })).structuredContent.problem, '');
+  assert.match((await open.call('panel_state', { folder: other, key })).structuredContent.problem, /is not open here/, 'looking is not choosing');
+  assert.equal((await open.call('panel_state', { folder: other, key, choose: true })).structuredContent.problem, '');
   assert.ok(!(await open.call('delegate_task', task(other))).isError, 'a person chose it in the panel');
 
   const silent = await connectAs(project, null);
@@ -653,4 +654,43 @@ cp.spawnSync = (file, ...rest) => /taskkill/i.test(file) ? { status: 1 } : real(
   assert.ok(Date.now() - started < 12000);
   assert.equal((await plugin.call('delegate_result', { id: task.id, wait_seconds: 0 })).structuredContent.task.state, 'running', 'not shown as stopped');
   await new Promise(r => setTimeout(r, 7000)); // let the worker end by itself
+});
+
+test('a project that was closed is no longer allowed, although the panel showed it', async (t) => {
+  const project = setup(t, `answer('hi');`);
+  const other = path.join(project.root, 'other project');
+  fs.mkdirSync(other);
+  const plugin = await connectAs(project, [project.dir, other]);
+  const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec((await plugin.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text)[1];
+  assert.equal((await plugin.call('panel_state', { key, folder: other })).structuredContent.folder, other);
+  await plugin.setFolders([project.dir]);
+  const state = (await plugin.call('panel_state', { key, folder: other })).structuredContent;
+  assert.deepEqual([state.folder, /is not open here/.test(state.problem)], ['', true]);
+  assert.ok((await plugin.call('delegate_task', { folder: other, task: 'x' })).isError);
+});
+
+test('deleting tasks needs the panel, and leaves running tasks and other files', async (t) => {
+  const project = setup(t, `if (brief.includes('SLOW')) setTimeout(() => answer('late'), 4000); else answer('hi');`);
+  const plugin = await connectAs(project, [project.dir]);
+  const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec((await plugin.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text)[1];
+  await plugin.call('delegate_task', { task: 'one', worker: 'codex' });
+  const web = (await plugin.call('delegate_web', { task: 'two', files: ['a.txt'] })).structuredContent.task.id;
+  const slow = (await plugin.call('delegate_task', { task: 'SLOW', worker: 'codex', wait_seconds: 0 })).structuredContent.task.id;
+  fs.writeFileSync(path.join(project.dir, '.delegate', 'my notes.txt'), 'mine');
+  assert.ok((await plugin.call('panel_delete', { key: 'guess' })).isError);
+  assert.equal((await plugin.call('panel_delete', { key })).structuredContent.deleted, 1);
+  assert.match((await plugin.call('panel_delete', { key, id: slow })).content[0].text, /still running/);
+  assert.ok((await plugin.call('panel_delete', { key, id: '../..' })).isError);
+  assert.deepEqual(fs.readdirSync(path.join(project.dir, '.delegate')).sort(), ['.gitignore', 'my notes.txt', slow, web].sort());
+  await plugin.call('delegate_result', { id: slow, wait_seconds: 20 });
+});
+
+test('OpenCode 1 never runs, also when a model is named', (t) => {
+  const { root, dir, run } = setup(t, '', `fs.writeFileSync('ran.txt', 'x'); emit({ type: 'text', part: { text: 'ok', messageID: '1' } });`);
+  const fake = path.join(root, 'bin', 'opencode-fake.js');
+  fs.writeFileSync(fake, fs.readFileSync(fake, 'utf8').replace('opencode v2.5.1', '1.14.0'));
+  const res = run(['run', '--to', 'opencode', '--model', 'glm-5.4', 'x']);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /OpenCode 2 or newer is needed/);
+  assert.ok(!fs.existsSync(path.join(dir, 'ran.txt')));
 });

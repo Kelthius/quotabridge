@@ -14,6 +14,7 @@
     --text: light-dark(#1d1916, #f5f0eb);
     --muted: light-dark(#6f6255, #a3968a);
     --line: light-dark(#e0d6c9, #2f2923);
+    --edge: light-dark(#8c7f70, #73675a); /* borders of things you fill in: 3:1 against what is around them */
     --ok: light-dark(#15803d, #4ade80);
     --warn: light-dark(#a15c07, #f59e0b);
     --bad: light-dark(#c62222, #fca5a5);
@@ -24,28 +25,29 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 70% 320px at 50% -60px, var(--glow), transparent 75%) no-repeat var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 32px; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 16px 32px; }
+  .target { margin: 10px 0 0; overflow-wrap: anywhere; }
   .steps { margin: 12px 0; padding-left: 22px; }
   .steps li + li { margin-top: 4px; border: 0; }
   .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   .check input { accent-color: #f59e0b; width: 16px; height: 16px; margin: 0; }
-  h1 { font: 700 30px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 0 0 4px;
+  h1 { font: 700 22px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 0 0 4px;
     color: transparent; background: linear-gradient(180deg, light-dark(#d9480f, #fde68a) 10%, light-dark(#b93c0a, #f59e0b) 55%, light-dark(#7c1d05, #d9480f) 95%); -webkit-background-clip: text; background-clip: text; }
-  .tagline { text-align: center; color: var(--muted); margin: 0 0 20px; }
+  .tagline { text-align: center; color: var(--muted); margin: 0 0 12px; }
   h2 { font-size: 14px; font-weight: 600; margin: 0; }
   section, .box { margin-top: 16px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   button, select, input, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; padding: 5px 12px; }
+  button { cursor: pointer; border-radius: 6px; border: 1px solid var(--edge); background: transparent; padding: 5px 12px; }
   button:hover:not(:disabled) { background: var(--field); border-color: var(--accent); }
   button:disabled { opacity: .55; cursor: default; }
   button.primary { background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: transparent; color: #1a0d04; font-weight: 600; padding: 7px 16px; }
   button.primary:hover:not(:disabled) { background: linear-gradient(135deg, #fbbf24, #f97316); border-color: transparent; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  select, input[type=text], textarea { width: 100%; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  select, input[type=text], textarea { width: 100%; background: var(--field); border: 1px solid var(--edge); border-radius: 6px; padding: 7px 9px; }
   textarea { min-height: 92px; resize: vertical; display: block; }
   label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .note { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; margin: 6px 0 0; }
   .bad { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); }
 
   .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
@@ -66,6 +68,7 @@
   .task { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 10px 4px; }
   .task .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task .meta { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  @media (max-width: 480px) { .task { grid-template-columns: 1fr; } .task .title { white-space: normal; } }
   .detail { padding: 0 4px 14px; }
   .detail h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
   pre { margin: 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
@@ -77,6 +80,7 @@
   <h1>QuotaBridge</h1>
   <p class="tagline">Use all the AI plans you already pay for.</p>
   <p id="problem" class="bad" role="alert" hidden></p>
+  <p id="status" class="bad" role="status" hidden></p>
 
   <div class="box">
     <label class="field" for="folder">Project folder</label>
@@ -84,14 +88,10 @@
     <div id="otherRow" class="row" hidden>
       <div class="grow"><label class="field" for="other">Full path of the folder</label><input type="text" id="other" spellcheck="false"></div>
       <button type="button" id="useOther">Use this folder</button>
+      <button type="button" id="keepFolder">Cancel</button>
     </div>
+    <p id="left" class="note"></p>
   </div>
-
-  <section>
-    <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
-    <div id="plans" class="plans"><p class="note">Reading quota…</p></div>
-    <p id="off" class="note"></p>
-  </section>
 
   <section>
     <form id="form">
@@ -111,19 +111,26 @@
       <p class="note" id="hint"></p>
       <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas. Images, PDFs, and Office files work too</label><input type="text" id="files" spellcheck="false" placeholder="src/cart.js, docs"></div>
       <div class="row">
-        <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"></select></div>
+        <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"><option value="auto">Automatic</option><option value="web">Gemini web (you copy and paste)</option></select></div>
         <button type="submit" class="primary" id="startButton">Start task</button>
       </div>
+      <p id="target" class="target" role="status"></p>
       <p id="planNote" class="note"></p>
       <p id="formNote" class="note" role="status"></p>
     </form>
   </section>
 
   <section>
-    <div class="head"><h2>Tasks in this project</h2></div>
+    <div class="head"><h2>Tasks in this project</h2><button type="button" id="clear" hidden>Delete finished tasks</button></div>
     <ul id="tasks"></ul>
     <p id="total" class="note"></p>
     <p id="empty" class="note" hidden>No tasks yet. Start one above, or type /delegate in a chat.</p>
+  </section>
+
+  <section id="quota">
+    <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
+    <div id="plans" class="plans"><p class="note">Checking your plans…</p></div>
+    <p id="off" class="note"></p>
   </section>
 </main>
 
@@ -180,12 +187,17 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 function showProblem(text) { $('problem').textContent = text || ''; $('problem').hidden = !text; }
+/** For what happens by itself. It never hides a message about something you did. */
+function showStatus(text) { $('status').textContent = text || ''; $('status').hidden = !text; }
+const nameOf = dir => dir.split(/[\\/]/).filter(Boolean).pop() || dir;
 const percent = n => `${Math.round(n * 100)}%`;
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
 let orders = {};
 function drawQuota({ workers, orders: byKind }) {
   orders = byKind;
+  const tight = workers.filter(w => w.installed && w.limits.length).map(w => `${PLAN_NAMES[w.name]} ${percent(Math.min(...w.limits.map(l => l.left)))}`);
+  $('left').textContent = `${tight.length ? `Left: ${tight.join(' · ')}. ` : ''}Checked at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, details below.`;
   const off = workers.filter(w => !w.installed).map(w => PLAN_NAMES[w.name] || w.name);
   $('off').textContent = off.length ? `Not connected: ${off.join(', ')}. To add one, run "node quotabridge.js setup".` : '';
   $('plans').replaceChildren(...workers.filter(w => w.installed).map(w => {
@@ -215,15 +227,16 @@ let drawn = '';
 
 function drawState(state) {
   folder = state.folder;
-  showProblem(state.problem);
+  showStatus(state.problem);
   const folders = [...new Set([folder, ...state.folders])].filter(Boolean);
   const options = [...folders, ''];
   const select = $('folder');
   if ([...select.options].map(o => o.value).join('\n') !== options.join('\n')) {
-    select.replaceChildren(...options.map(f => el('option', { value: f, textContent: f ? `${f.split(/[\\/]/).filter(Boolean).pop()} (${f})` : 'Other folder…' })));
+    select.replaceChildren(...options.map(f => el('option', { value: f, textContent: f ? `${nameOf(f)} (${f})` : 'Other folder…' })));
   }
   if ($('otherRow').hidden) select.value = folder;
   if (!folder) { select.value = ''; $('otherRow').hidden = false; }
+  showTarget();
 
   // Redraw only on change, so selected text and keyboard focus survive the polling.
   const key = JSON.stringify([state.tasks, [...open]]);
@@ -237,6 +250,7 @@ function drawState(state) {
   $('total').textContent = counted.length ? `In ${counted.length} finished ${counted.length === 1 ? 'task' : 'tasks'}, the other plans used ${sum('used')} tokens. Their answers came to about ${sum('answer')}.` : '';
   $('empty').hidden = state.tasks.length > 0;
   $('tasks').hidden = state.tasks.length === 0;
+  $('clear').hidden = !state.tasks.some(t => !['running', 'web'].includes(t.state));
 }
 
 function drawTask(t) {
@@ -254,7 +268,7 @@ function drawTask(t) {
 function drawDetail(t, full) {
   const box = el('div', { className: 'detail' });
   const part = (title, text, tone = '') => box.append(el('h3', { textContent: title, className: tone }), el('pre', { textContent: text, tabIndex: 0 }));
-  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); return box; }
+  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t.id))); return box; }
   if (!full) { box.append(el('p', { className: 'note', textContent: 'Loading…' })); return box; }
   if (full.result) part('Answer', full.result.trim());
   if (full.references?.bad.length) part(`File references that do not exist (${full.references.bad.length} of ${full.references.checked})`, full.references.bad.join('\n'), 'bad');
@@ -272,13 +286,33 @@ function drawDetail(t, full) {
     stop.dataset.focus = `stop-${t.id}`;
     box.append(el('p', {}, stop));
   }
+  if (t.state !== 'running') box.append(el('p', {}, deleteButton(t.id)));
   return box;
+}
+
+/** Asks by changing its own text, because an embedded page may not open a question window. */
+function askTwice(button, question, action) {
+  const text = button.textContent;
+  let sure = 0;
+  button.onclick = () => {
+    if (Date.now() < sure) { sure = 0; button.textContent = text; return run(action); }
+    sure = Date.now() + 5000;
+    button.textContent = question;
+    setTimeout(() => { if (Date.now() >= sure) button.textContent = text; }, 5100);
+  };
+  return button;
+}
+function deleteButton(id) {
+  const button = el('button', { type: 'button', textContent: 'Delete task' });
+  button.dataset.focus = `delete-${id}`;
+  return askTwice(button, 'Delete it and its answer?', async () => { await call('panel_delete', { key: PANEL_KEY, folder, id }); open.delete(id); await poll(); });
 }
 
 // --- Gemini web: the person copies the text there and the answer back --------
 
 const GEMINI_URL = 'https://gemini.google.com/app';
 const drafts = new Map(); // task id -> answer typed so far, kept across redraws
+const notes = new Map(); // task id -> what happened after a click, kept across redraws
 const packs = new Map(); // task id -> text to copy, loaded early because copying must follow the click directly
 
 function copyText(text) {
@@ -297,49 +331,55 @@ let pickUp = true; // the checkbox below
 
 function drawWeb(t) {
   const pack = packs.get(t.id);
-  const note = el('p', { className: 'note', role: 'status' });
+  const dir = folder; // a click belongs to the project it was drawn for
+  const note = el('p', { className: 'note', role: 'status', textContent: notes.get(t.id) || '' });
+  const say = (text) => { notes.set(t.id, text); note.textContent = text; };
   const button = (key, props) => { const b = el('button', { type: 'button', ...props }); b.dataset.focus = `${key}-${t.id}`; return b; };
   const small = text => el('p', { className: 'note', textContent: text });
-  if (!pack) run(async () => { packs.set(t.id, await call('panel_web_text', { folder, id: t.id })); drawn = ''; drawState(last); });
+  if (!pack) call('panel_web_text', { folder: dir, id: t.id }).then((p) => { packs.set(t.id, p); redraw(); }, e => say(e.message));
 
   // Copying must follow the click directly, so it comes first.
   const go = app => copyText(pack.text).then(() => true, () => false).then(copied => run(async () => {
     if (!app) request('ui/open-link', { url: GEMINI_URL }).catch(() => {}); // the address below is the way out
-    await call('panel_web_open', { folder, id: t.id, open: app ? 'app' : 'nothing', wait: pickUp });
-    note.textContent = copied ? `Copied. ${app ? '' : `If Gemini did not open, go to ${GEMINI_URL}`}` : `Copying is blocked here. Upload this file to Gemini instead: ${pack.file}`;
+    const other = pickUp && last?.tasks.some(x => x.watching && x.id !== t.id);
+    say((other ? 'The other Gemini task no longer waits for a copied answer; paste that one yourself. ' : '') + (copied ? `Copied. ${app ? '' : `If Gemini did not open, go to ${GEMINI_URL}`}` : `Copying is blocked here. Upload this file to Gemini instead: ${pack.file}`));
+    await call('panel_web_open', { folder: dir, id: t.id, open: app ? 'app' : 'nothing', wait: pickUp });
+    await poll();
   }));
   const actions = el('div', { className: 'actions' },
     button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => go(false) }));
   if (pack?.app) actions.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => go(true) }));
   const files = pack?.uploads || [];
-  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => run(() => call('panel_web_open', { folder, id: t.id, open: 'files' })) }));
+  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => run(() => call('panel_web_open', { folder: dir, id: t.id, open: 'files' })) }));
 
   const check = el('input', { type: 'checkbox', checked: pickUp, onchange: () => {
     pickUp = check.checked;
-    if (t.watching || pickUp) run(async () => { await call('panel_web_open', { folder, id: t.id, wait: pickUp }); await poll(); });
+    redraw();
+    if (t.watching || pickUp) run(async () => { await call('panel_web_open', { folder: dir, id: t.id, wait: pickUp }); await poll(); });
   } });
   check.dataset.focus = `pick-${t.id}`;
   const steps = el('ol', { className: 'steps' },
     el('li', { textContent: `Paste it into Gemini (Ctrl+V, on a Mac Cmd+V)${files.length ? ', but do not send it yet' : ' and send it'}.` }),
     ...(files.length ? [el('li', { textContent: `Drag ${files.length === 1 ? 'this file' : `these ${files.length} files`} in as well, then send: ${files.join(', ')}` })] : []),
-    el('li', { textContent: "When Gemini is done, press the copy button under its answer. It then appears here by itself." }));
+    el('li', { textContent: `When Gemini is done, press the copy button under its answer.${pickUp ? ' It then appears here by itself.' : ' Then paste it below and press Save answer.'}` }));
 
   const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(t.id) || '', oninput: () => drafts.set(t.id, answer.value) });
   answer.dataset.focus = answer.id;
   const save = button('save', { textContent: 'Save answer', onclick: () => {
-    if (!answer.value.trim()) { note.textContent = 'Paste the answer first.'; answer.focus(); return; }
+    if (!answer.value.trim()) { say('Paste the answer first.'); answer.focus(); return; }
     run(async () => {
       save.disabled = true;
       try {
-        const { task } = await call('panel_web_answer', { folder, id: t.id, answer: answer.value });
-        drafts.delete(t.id); packs.delete(t.id); open.set(t.id, task); showProblem('');
+        const { task } = await call('panel_web_answer', { folder: dir, id: t.id, answer: answer.value });
+        drafts.delete(t.id); packs.delete(t.id); notes.delete(t.id);
+        if (dir === folder) open.set(t.id, task);
         await poll();
       } finally { save.disabled = false; }
     });
   } });
   return [
     actions, note, steps,
-    el('p', { className: `note${t.watching ? ' ok' : ''}`, role: 'status', textContent: t.watching ? 'Waiting for your copied answer (up to 15 minutes).' : '' }),
+    el('p', { className: `note${t.watching ? ' ok' : ''}`, role: 'status', textContent: t.watching ? 'Waiting for your copied answer (up to 15 minutes). Untick the box to stop.' : notes.has(t.id) ? 'Not waiting for a copied answer now. Paste it below, or copy the task again.' : '' }),
     el('label', { className: 'check' }, check, 'Pick up the answer when I copy it'),
     small('For this, QuotaBridge looks at your clipboard while it waits. It only takes a text that ends with the number of this task and ignores everything else.'),
     el('label', { className: 'field gap', htmlFor: answer.id, textContent: 'Or paste the answer yourself' }), answer,
@@ -351,7 +391,10 @@ function drawWeb(t) {
 // --- Actions -----------------------------------------------------------------
 
 let last = null;
+function redraw() { drawn = ''; if (last) drawState(last); }
+/** For what you click. Its error stays until the next click. */
 async function run(action) {
+  showProblem('');
   try { await action(); } catch (e) { showProblem(e.message); }
 }
 async function loadDetail(id) {
@@ -359,21 +402,21 @@ async function loadDetail(id) {
   if (open.has(id)) open.set(id, task);
 }
 async function toggle(id) {
-  if (open.has(id)) { open.delete(id); return drawState(last); }
+  if (open.has(id)) { open.delete(id); return redraw(); }
   open.set(id, null);
-  drawState(last);
+  redraw();
   const mine = view;
-  await run(async () => { await loadDetail(id); if (mine === view) drawState(last); });
+  await run(async () => { await loadDetail(id); if (mine === view) redraw(); });
 }
 
 const PANEL_KEY = '{{PANEL_KEY}}'; // shows that the folder was chosen here, by a person
 let view = 0; // counts folder switches, so a late answer about the old folder is ignored
 let polling = -1;
-async function poll() {
+async function poll(choose = false) {
   if (polling === view) return;
   const mine = polling = view;
   try {
-    const state = await call('panel_state', { key: PANEL_KEY, ...(folder ? { folder } : {}) });
+    const state = await call('panel_state', { key: PANEL_KEY, choose, ...(folder ? { folder } : {}) });
     if (mine !== view) return;
     folder = state.folder;
     // Reload open answers whose state changed since they were loaded, or that were never loaded.
@@ -385,32 +428,43 @@ async function poll() {
     if (!last && state.tasks[0]?.state === 'web' && state.tasks[0].worker === 'web') open.set(state.tasks[0].id, null);
     last = state;
     drawState(state);
-  } finally { if (polling === mine) polling = -1; }
+  } catch (e) { if (mine === view) showStatus(e.message); } finally { if (polling === mine) polling = -1; }
 }
 async function loadQuota(refresh) {
   $('refresh').disabled = true;
-  try { drawQuota(await call('panel_quota', { refresh })); } finally { $('refresh').disabled = false; }
+  try { drawQuota(await call('panel_quota', { refresh })); } catch (e) { $('left').textContent = `Could not check your plans: ${e.message}. You can still start a task.`; } finally { $('refresh').disabled = false; }
 }
 function switchFolder(target) {
   view++;
   folder = target;
   open.clear();
   drawn = '';
+  last = null;
   $('tasks').replaceChildren();
-  return run(poll);
+  showTarget();
+  return run(() => poll(true));
 }
 
 $('folder').onchange = e => {
   $('otherRow').hidden = e.target.value !== '';
-  if (e.target.value) switchFolder(e.target.value); else $('other').focus();
+  if (e.target.value) return switchFolder(e.target.value);
+  $('keepFolder').hidden = !folder;
+  showTarget();
+  $('other').focus();
 };
+$('keepFolder').onclick = () => { $('otherRow').hidden = true; $('folder').value = folder; showProblem(''); showTarget(); };
+$('other').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('useOther').click(); } };
 $('useOther').onclick = () => run(async () => {
-  const state = await call('panel_state', { key: PANEL_KEY, folder: $('other').value.trim() });
+  const typed = $('other').value.trim().replace(/^"(.*)"$/, '$1');
+  if (!typed) { $('other').focus(); throw new Error('Enter the full path of the folder first.'); }
+  const mine = view;
+  const state = await call('panel_state', { key: PANEL_KEY, choose: true, folder: typed });
   if (state.problem) throw new Error(state.problem);
+  if (mine !== view || $('otherRow').hidden) return; // another project was picked meanwhile
   $('otherRow').hidden = true;
   await switchFolder(state.folder);
 });
-$('refresh').onclick = () => run(() => loadQuota(true));
+$('refresh').onclick = () => loadQuota(true);
 const KINDS = {
   search: { label: 'Task', hint: 'The worker does not see your chat, so name the files and the answer you want.', example: 'Find every place that reads the config file. List path:line.' },
   think: { label: 'Question', hint: 'The worker does not see your chat.', example: 'Why can two orders get the same number? Propose a fix, do not change files.' },
@@ -422,6 +476,16 @@ const KINDS = {
 const kind = () => $('kind').value;
 const viaWeb = () => $('worker').value === 'web';
 const ready = () => kind() === 'review' || kind() === 'log'; // these bring their own files
+let starting = false;
+/** The one place that decides whether a task can start, and says in which project. */
+function showTarget() {
+  const why = !$('otherRow').hidden ? (folder ? 'Press "Use this folder" or "Cancel" first.' : 'Choose a project folder first.')
+    : !last ? 'Loading the project…'
+      : $('worker').selectedOptions[0]?.disabled ? 'This plan is not available. Choose another one.' : '';
+  $('startButton').disabled = starting || !!why;
+  $('target').replaceChildren(...(why ? [why] : [KINDS[kind()].edits && !viaWeb() ? 'Will change files in ' : 'Project: ', el('b', { textContent: nameOf(folder), title: folder })]));
+  $('target').className = `target${!why && KINDS[kind()].edits && !viaWeb() ? ' warn' : ''}`;
+}
 function showKind() {
   const k = KINDS[kind()];
   const web = [...$('worker').options].find(o => o.value === 'web');
@@ -436,11 +500,15 @@ function showKind() {
   $('planNote').textContent = viaWeb() ? 'Uses the limits of the Gemini app, not those of Antigravity. Nothing is sent until you paste it.'
     : $('worker').value === 'auto' && order ? (order.length ? `Automatic tries: ${order.map(n => PLAN_NAMES[n]).join(', then ')}.` : 'No plan is available for automatic choice.') : '';
   $('startButton').textContent = viaWeb() ? 'Prepare task' : k.edits ? 'Start and allow edits' : 'Start task';
+  showTarget();
 }
 $('kind').onchange = showKind;
 $('worker').onchange = showKind;
+askTwice($('clear'), 'Delete them and their answers?', async () => { await call('panel_delete', { key: PANEL_KEY, folder }); open.clear(); await poll(); });
 $('form').onsubmit = e => {
   e.preventDefault();
+  if ($('startButton').disabled) return;
+  const project = folder;
   const task = $('task').value.trim();
   const files = $('files').value.split(',').map(f => f.trim()).filter(Boolean);
   const missing = (id, text) => { $('formNote').textContent = text; $(id).focus(); };
@@ -450,26 +518,26 @@ $('form').onsubmit = e => {
   run(async () => {
     const web = viaWeb();
     const log = $('log').value.trim();
-    $('startButton').disabled = true;
+    starting = true;
+    showTarget();
     $('formNote').textContent = web ? 'Preparing…' : 'Starting…';
     try {
       const [tool, input] = kind() === 'review' ? ['delegate_review', { focus: task }]
         : kind() === 'log' ? ['delegate_log', { log, question: task }]
         : [KINDS[kind()].edits ? 'delegate_edit' : 'delegate_task', { task, kind: kind() }];
       const started = web
-        ? await call('panel_web', { folder, source: ready() ? kind() : 'task', task, files, log })
-        : await call(tool, { folder, ...input, worker: $('worker').value || 'auto', wait_seconds: 0 });
+        ? await call('panel_web', { folder: project, source: ready() ? kind() : 'task', task, files, log })
+        : await call(tool, { folder: project, ...input, worker: $('worker').value, wait_seconds: 0 });
       $('task').value = '';
       if (KINDS[kind()].edits) $('kind').value = 'search'; // edits are allowed per task
       showKind();
-      $('formNote').textContent = web ? 'Ready. Copy it from the list below.' : 'Started. You can close this panel; the answer is kept in the list.';
-      open.set(started.task.id, started.task);
-      showProblem('');
+      $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the list below.` : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
+      if (project === folder) open.set(started.task.id, started.task);
       await poll();
     } catch (err) {
       $('formNote').textContent = '';
       throw err;
-    } finally { $('startButton').disabled = false; }
+    } finally { starting = false; showTarget(); }
   });
 };
 
@@ -478,17 +546,17 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.3' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.4' }, appCapabilities: {}
     });
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });
   } catch (e) { return showProblem(`Antigravity did not accept the panel: ${e.message}`); }
-  run(() => loadQuota(false));
-  await run(() => poll());
+  loadQuota(false);
+  await poll();
   let ticks = 0;
   setInterval(() => {
     const busy = last?.tasks.some(t => t.state === 'running' || t.watching);
-    if (!document.hidden && folder && (busy || ++ticks % 4 === 0)) run(() => poll());
+    if (!document.hidden && folder && (busy || ++ticks % 4 === 0)) poll();
   }, 2000);
 })();
 </script>
