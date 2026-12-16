@@ -140,3 +140,11 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - `install antigravity` starts the copy once and says if it is incomplete. `setup` recognises an OpenCode that is too old and an installed plugin that is out of date.
    - The dashboard says whether only this computer or a public address can reach it, and whether changes are asked for. Its windows and tiles work with the keyboard.
    - Fixed: `server/index.js`, started directly, ignored `--no-tunnel` and opened a public address. `quotabridge.js serve --no-tunnel` was never affected.
+23. **`1.0.0-beta.5.1`, Corrections after a Fifth Independent Review:**
+   - Running and waiting tasks stay in the list however many newer ones there are. A task started elsewhere says why it has no "Stop task".
+   - Waiting for a copied Gemini answer is always visible, with the project and the end time, and can always be stopped. The checkbox is only a preference: it starts nothing by itself. A copy that is blocked no longer ends the waiting for another task, and shows the file to upload.
+   - A task whose process number is missing or odd is not taken for finished, so it is not offered for deletion. "Delete finished tasks" never deletes one that waits for an answer.
+   - A deletion that gets stuck halfway is reported as such, stays listed, and can be finished with "Try again".
+   - The quota shows when it was read. It is read again after a reset, after a task, and when you come back. Old numbers are marked and no longer switch "Start" off.
+   - Going to another project and back while a task starts no longer empties the form.
+   - The dashboard says "free shell blocked" instead of "shell off", because commands you allowed can still run, and shows what each restart does. It fits a phone, also with a long folder name.

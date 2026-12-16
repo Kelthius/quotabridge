@@ -84,10 +84,15 @@ function geminiApp() {
   return [process.env.APPDATA, process.env.ProgramData].filter(Boolean).map(d => path.join(d, link)).find(f => fs.existsSync(f)) || '';
 }
 
-/** Opens a folder or the Gemini app the way a double click does. */
+/** Opens a folder or the Gemini app the way a double click does. Resolves to false when that could not be started. */
 function openOnDesktop(target) {
   const cmd = { win32: systemFile('explorer.exe'), darwin: 'open' }[process.platform] || 'xdg-open';
-  spawn(cmd, [target], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  return new Promise((resolve) => {
+    const child = spawn(cmd, [target], { stdio: 'ignore', detached: true });
+    child.once('error', () => resolve(false));
+    child.once('spawn', () => resolve(true));
+    child.unref();
+  });
 }
 
-module.exports = { TASK_START, closing, isAnswer, cleanAnswer, watchForAnswer, geminiApp, openOnDesktop };
+module.exports = { WAIT_MS, TASK_START, closing, isAnswer, cleanAnswer, watchForAnswer, geminiApp, openOnDesktop };

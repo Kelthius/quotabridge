@@ -40,7 +40,9 @@ In an Antigravity chat, the same works with `/delegate` followed by the task.
 
 If it does not appear, paste it into the field in the panel and press **Save answer**.
 
-While it waits, at most 15 minutes, QuotaBridge looks at your clipboard. It only takes a text that ends with the number of this task and forgets everything else at once. You can switch this off with the checkbox.
+While it waits, at most 15 minutes, QuotaBridge looks at your clipboard. It only takes a text that ends with the number of this task and forgets everything else at once. The panel shows "Waiting for your Gemini answer" the whole time, with a button to stop it. Switch off "Automatically pick up answers after I copy a task" and it never starts by itself.
+
+If copying is blocked, the panel names the file with the text. Upload that to Gemini, then press "Start waiting for answer", or paste the answer by hand.
 
 ## 5. Or let a web AI work in your project directly
 

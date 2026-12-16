@@ -377,10 +377,12 @@ function createTask(dir, text, status, attachment) {
   return task;
 }
 
-function taskAt(dir, id) {
+const TASK_FILES = ['result.md', 'status.json', 'task.md', 'for-web-chat.md', UPLOADS_DIR];
+
+function taskAt(dir, id, files = true) {
   if (!ID_RE.test(id || '')) throw new UsageError('A task id looks like 20260131120000-1a2b');
   const rel = `${WORK_DIR}/${id}`;
-  for (const part of [WORK_DIR, rel, ...['result.md', 'status.json', 'task.md', 'for-web-chat.md', UPLOADS_DIR].map(f => `${rel}/${f}`)]) refuseLink(path.join(dir, part));
+  for (const part of [WORK_DIR, rel, ...(files ? TASK_FILES.map(f => `${rel}/${f}`) : [])]) refuseLink(path.join(dir, part));
   return { id, rel, dir, resultFile: path.join(dir, rel, 'result.md') };
 }
 
@@ -404,22 +406,28 @@ function saveStatus(task, patch) {
   }
 }
 
-function isRunning(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+/** Only a clear answer counts: 'alive', 'gone', or 'unknown' when the number or the answer makes no sense. */
+function processState(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) return 'unknown';
+  try { process.kill(pid, 0); return 'alive'; } catch (e) { return { EPERM: 'alive', ESRCH: 'gone' }[e.code] || 'unknown'; }
 }
 
 const STATES = ['running', 'web', 'done', 'failed', 'stopped', 'cancelled'];
 
 /** "unreadable": the folder looks like a task, but QuotaBridge cannot tell what is in it. */
 function readTask(dir, id, full = false) {
-  const task = taskAt(dir, id);
+  const task = taskAt(dir, id, false);
+  const there = new Set();
+  // Asked once for all names, because this runs for thousands of old tasks.
+  try { for (const name of fs.readdirSync(path.join(dir, task.rel))) there.add(name); } catch {}
+  for (const name of TASK_FILES) if (there.has(name)) refuseLink(path.join(dir, task.rel, name));
   const read = name => { try { return fs.readFileSync(path.join(dir, task.rel, name), 'utf8'); } catch { return ''; } };
   const hasAnswer = () => { try { return fs.statSync(task.resultFile).size > 0; } catch { return false; } };
   const status = readJsonFile(path.join(dir, task.rel, 'status.json')) || {};
-  const ours = STATES.includes(status.state) && !isNaN(Date.parse(status.started)) && fs.existsSync(path.join(dir, task.rel, 'task.md'));
+  const ours = STATES.includes(status.state) && !isNaN(Date.parse(status.started)) && there.has('task.md');
   let state = ours ? status.state : 'unreadable';
-  if (state === 'running' && !isRunning(status.pid)) state = 'stopped';
+  // Nobody can tell whether it still works: neither finished nor safe to delete.
+  if (state === 'running') state = { alive: 'running', gone: 'stopped', unknown: 'unreadable' }[processState(status.pid)];
   if (state === 'web' && hasAnswer()) state = 'done';
   const text = read('task.md');
   return {
@@ -434,30 +442,71 @@ function readTask(dir, id, full = false) {
   };
 }
 
-function listTasks(dir, limit = 30) {
+/** Newest first. Tasks of the same second are in the order of their random ending, always the same. */
+function taskIds(dir) {
   let names = [];
-  try { names = fs.readdirSync(path.join(dir, WORK_DIR)); } catch {}
-  // One folder that cannot be read, or is a link, must not hide all others.
-  return names.filter(n => ID_RE.test(n)).sort().reverse().slice(0, limit).flatMap((id) => { try { return [readTask(dir, id)]; } catch { return []; } });
+  try { refuseLink(path.join(dir, WORK_DIR)); names = fs.readdirSync(path.join(dir, WORK_DIR)); } catch {}
+  return names.filter(n => ID_RE.test(n)).sort().reverse();
 }
 
-/** Deletes exactly the tasks named. Each is looked at again right before: running and unreadable ones stay. */
-function deleteTasks(dir, ids) {
+function listTasks(dir, limit = 30) {
+  // One folder that cannot be read, or is a link, must not hide all others.
+  return taskIds(dir).slice(0, limit).flatMap((id) => { try { return [readTask(dir, id)]; } catch { return []; } });
+}
+
+const needIds = (ids) => {
   if (!Array.isArray(ids) || !ids.length) throw new UsageError('Name the tasks to delete');
   for (const id of ids) if (!ID_RE.test(id)) throw new UsageError('A task id looks like 20260131120000-1a2b');
-  const res = { deleted: [], kept: [], failed: [] };
-  for (const id of ids) {
+};
+const isThere = (file) => { try { fs.lstatSync(file); return true; } catch { return false; } };
+const removeFolder = folder => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+
+/**
+ * Deletes exactly the tasks named. Each is looked at again right before: running and unreadable ones
+ * stay, and so do tasks that wait for a pasted answer, unless `waiting` says they are meant.
+ * `failed` are untouched. `pending` were moved away, but what is left of them could not be removed.
+ */
+function deleteTasks(dir, ids, { waiting = false } = {}) {
+  needIds(ids);
+  const res = { deleted: [], kept: [], failed: [], pending: [], absent: [] };
+  for (const id of new Set(ids)) {
+    const away = path.join(dir, WORK_DIR, `deleted-${id}`);
     try {
       const from = path.join(dir, taskAt(dir, id).rel);
-      if (!fs.existsSync(from)) continue; // already gone
+      if (!isThere(from)) { res.absent.push(id); continue; }
       const { state } = readTask(dir, id);
-      if (state === 'running' || state === 'unreadable') { res.kept.push({ id, state }); continue; }
-      // Moved first, which works completely or not at all: no task is left half deleted.
-      const away = path.join(dir, WORK_DIR, `deleted-${id}`);
+      if (state === 'running' || state === 'unreadable' || (state === 'web' && !waiting)) { res.kept.push({ id, state }); continue; }
+      if (isThere(away)) throw new Error(`${away} is in the way. Finish that deletion first`);
+      // Moved first, which works completely or not at all: no task in the list is half deleted.
       fs.renameSync(from, away);
+    } catch (e) { res.failed.push({ id, error: e.message }); continue; }
+    try { removeFolder(away); res.deleted.push(id); } catch (e) { res.pending.push({ id, error: e.message }); }
+  }
+  return res;
+}
+
+const OWN_FILE = /^(status\.json(\.\d+)?|task\.md|result\.md|for-web-chat\.md|codex\.md|brief\.md|changes\.diff|log\.txt|attach-these)$/;
+
+/** Deletions that did not finish. They stay listed until someone finishes them. */
+function unfinishedDeletions(dir) {
+  try { return fs.readdirSync(path.join(dir, WORK_DIR)).flatMap(n => (n.startsWith('deleted-') && ID_RE.test(n.slice(8)) ? [n.slice(8)] : [])); } catch { return []; }
+}
+
+/** Tries again for exactly the tasks named. A folder with anything that is not ours is left alone. */
+function finishDeletions(dir, ids) {
+  needIds(ids);
+  refuseLink(path.join(dir, WORK_DIR));
+  const res = { deleted: [], pending: [], absent: [] };
+  for (const id of new Set(ids)) {
+    const away = path.join(dir, WORK_DIR, `deleted-${id}`);
+    try {
+      if (!isThere(away)) { res.absent.push(id); continue; }
+      refuseLink(away);
+      const strange = fs.readdirSync(away).find(name => !OWN_FILE.test(name));
+      if (strange) throw new Error(`It holds "${strange}", which is not from QuotaBridge. Look at it and delete the folder yourself`);
+      removeFolder(away);
       res.deleted.push(id);
-      fs.rmSync(away, { recursive: true, force: true, maxRetries: 3 });
-    } catch (e) { if (!res.deleted.includes(id)) res.failed.push({ id, error: e.message }); }
+    } catch (e) { res.pending.push({ id, error: e.message }); }
   }
   return res;
 }
@@ -874,7 +923,7 @@ function installAntigravityPlugin() {
   }
   try {
     fs.cpSync(source, dir, { recursive: true });
-    for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+    for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
     checkPlugin(dir, manifest.version);
   } catch (e) { throw new Error(`The plugin was not installed completely (${e.message}). Close Antigravity and run this again`); }
   return dir;
@@ -998,5 +1047,5 @@ function start(argv) {
 
 module.exports = {
   UsageError, WORKERS, start, pluginVersions, ULTRA_TRIAL_END, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, deleteTasks, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, taskIds, needIds, deleteTasks, unfinishedDeletions, finishDeletions, saveStatus, taskAt, recentProjects, releaseLock
 };

@@ -8,7 +8,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { chooseModel } = require('../routes');
-const { rankWorkers, parseArgs, goBuckets, openCodeEnv, tooBusy, listTasks, deleteTasks, runProcess } = require('../delegate');
+const { rankWorkers, parseArgs, goBuckets, openCodeEnv, tooBusy, listTasks, readTask, deleteTasks, unfinishedDeletions, finishDeletions, runProcess } = require('../delegate');
 const { checkGeminiKey } = require('../setup');
 const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../tasks');
 
@@ -688,8 +688,8 @@ test('deleting tasks needs the panel, and leaves running tasks and other files',
   const { ids, active, unreadable } = (await plugin.call('panel_finished')).structuredContent;
   assert.deepEqual([ids.length, active, unreadable], [1, 2, 0]);
   for (const bad of [undefined, [], '', [''], ['../..'], [ids[0], null]]) assert.ok((await plugin.call('panel_delete', { key, ids: bad })).isError, `${bad} deletes nothing`);
-  assert.deepEqual((await plugin.call('panel_delete', { key, ids: [...ids, slow] })).structuredContent, { deleted: ids, kept: [{ id: slow, state: 'running' }], failed: [] });
-  assert.deepEqual((await plugin.call('panel_delete', { key, ids })).structuredContent, { deleted: [], kept: [], failed: [] }, 'again is harmless');
+  assert.deepEqual((await plugin.call('panel_delete', { key, ids: [...ids, slow] })).structuredContent, { deleted: ids, kept: [{ id: slow, state: 'running' }], failed: [], pending: [], absent: [] });
+  assert.deepEqual((await plugin.call('panel_delete', { key, ids })).structuredContent, { deleted: [], kept: [], failed: [], pending: [], absent: ids }, 'again is harmless');
   assert.deepEqual(fs.readdirSync(path.join(project.dir, '.delegate')).sort(), ['.gitignore', 'my notes.txt', slow, web].sort());
   await plugin.call('delegate_result', { id: slow, wait_seconds: 20 });
 });
@@ -751,6 +751,119 @@ test('a task whose file is open elsewhere is kept whole, and the others are dele
   assert.deepEqual(fs.readdirSync(path.join(dir, '.delegate', locked)).sort(), ['result.md', 'status.json', 'task.md']);
 });
 
+test('a task counts as finished only when its process is certainly gone', (t) => {
+  const { dir } = setup(t);
+  const odd = { missing: undefined, null: null, zero: 0, negative: -1, fraction: 1.5, text: 'abc', digits: '999999999', huge: 2 ** 40, big: 1e300, list: [1] };
+  for (const [i, [name, pid]] of Object.entries(odd).entries()) {
+    const id = record(dir, i + 1, { state: 'running', pid });
+    assert.equal(readTask(dir, id).state, 'unreadable', name);
+    assert.deepEqual(deleteTasks(dir, [id]).kept, [{ id, state: 'unreadable' }], name);
+  }
+  const kill = process.kill;
+  const id = record(dir, 50, { state: 'running', pid: 4242 });
+  const seen = {};
+  for (const code of ['', 'EPERM', 'ESRCH', 'EINVAL', 'EIO']) {
+    process.kill = () => { if (code) throw Object.assign(new Error(code), { code }); return true; };
+    try { seen[code] = readTask(dir, id).state; } finally { process.kill = kill; }
+  }
+  assert.deepEqual(seen, { '': 'running', EPERM: 'running', ESRCH: 'stopped', EINVAL: 'unreadable', EIO: 'unreadable' });
+  // Finished and web tasks have no process, so their number 0 is fine.
+  assert.equal(readTask(dir, record(dir, 51, { state: 'done', pid: 0 })).state, 'done');
+  assert.equal(readTask(dir, record(dir, 52, { state: 'web', worker: 'web', pid: 0 })).state, 'web');
+});
+
+test('a task that still waits for an answer is deleted only when it is meant', (t) => {
+  const { dir } = setup(t);
+  const [web, done] = [record(dir, 1, { state: 'web', worker: 'web' }), record(dir, 2, { state: 'done' })];
+  const bulk = deleteTasks(dir, [web, done]); // it was finished when the list was made
+  assert.deepEqual([bulk.deleted, bulk.kept], [[done], [{ id: web, state: 'web' }]]);
+  assert.deepEqual(deleteTasks(dir, [web], { waiting: true }).deleted, [web]);
+});
+
+test('a deletion that gets stuck halfway is reported, listed, and finished on request', (t) => {
+  const { dir } = setup(t);
+  const ids = [1, 2, 3, 4].map(n => record(dir, n, { state: 'done' }, { 'result.md': 'ok' }));
+  const [stuck, fine, untouched, gone] = ids;
+  const at = name => path.join(dir, '.delegate', name);
+  fs.rmSync(at(gone), { recursive: true });
+  const real = { rmSync: fs.rmSync, renameSync: fs.renameSync };
+  let locked = true;
+  fs.rmSync = (p, o) => { if (locked && String(p).endsWith(`deleted-${stuck}`)) { fs.unlinkSync(path.join(p, 'task.md')); throw Object.assign(new Error('EBUSY: in use'), { code: 'EBUSY' }); } return real.rmSync(p, o); };
+  fs.renameSync = (a, b) => { if (a.endsWith(untouched)) throw Object.assign(new Error('EPERM: in use'), { code: 'EPERM' }); return real.renameSync(a, b); };
+  t.after(() => Object.assign(fs, real));
+  const res = deleteTasks(dir, [...ids, fine]);
+  assert.deepEqual([res.deleted, res.pending.map(p => p.id), res.failed.map(p => p.id), res.absent], [[fine], [stuck], [untouched], [gone]]);
+  assert.deepEqual(fs.readdirSync(at(untouched)).sort(), ['result.md', 'status.json', 'task.md']);
+  assert.deepEqual(listTasks(dir).map(x => x.id), [untouched], 'the half-deleted one is not a task any more');
+  assert.deepEqual(unfinishedDeletions(dir), [stuck]);
+  assert.deepEqual(finishDeletions(dir, [stuck]).pending.map(p => p.id), [stuck], 'still locked');
+  // Nothing is swept by name: only a folder we know, with only our files in it.
+  locked = false;
+  fs.mkdirSync(at('deleted-holiday photos'));
+  fs.writeFileSync(path.join(at(`deleted-${stuck}`), 'my photo.jpg'), 'x');
+  assert.match(finishDeletions(dir, [stuck]).pending[0].error, /my photo\.jpg/);
+  fs.unlinkSync(path.join(at(`deleted-${stuck}`), 'my photo.jpg'));
+  assert.deepEqual(finishDeletions(dir, [stuck, gone]), { deleted: [stuck], pending: [], absent: [gone] });
+  assert.deepEqual(unfinishedDeletions(dir), []);
+  assert.ok(fs.existsSync(at('deleted-holiday photos')));
+  // A folder of that name is already there: nothing is merged or replaced.
+  const again = record(dir, 1, { state: 'done' });
+  fs.mkdirSync(at(`deleted-${again}`));
+  assert.match(deleteTasks(dir, [again]).failed[0].error, /in the way/);
+  assert.ok(fs.existsSync(path.join(at(again), 'task.md')));
+});
+
+test('a file that another program holds open leaves a deletion that can be finished later', { skip: process.platform !== 'win32' && 'only Windows blocks this' }, async (t) => {
+  const { dir } = setup(t);
+  const id = record(dir, 1, { state: 'done' }, { 'result.md': 'ok' });
+  const file = path.join(dir, '.delegate', id, 'result.md');
+  // Shared for renaming but not for deleting is how many viewers open a file.
+  const left = path.join(dir, '.delegate', `deleted-${id}`);
+  const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Read'); 'held'; Start-Sleep 60`], { env: { ...process.env, HELD: path.join(left, 'result.md') } });
+  fs.renameSync(path.dirname(file), left); // the state right after the move
+  await new Promise(r => holder.stdout.once('data', r));
+  const first = finishDeletions(dir, [id]);
+  holder.kill();
+  await new Promise(r => holder.once('exit', r));
+  assert.deepEqual([first.deleted, first.pending.map(p => p.id), unfinishedDeletions(dir)], [[], [id], [id]]);
+  assert.deepEqual(finishDeletions(dir, [id]).deleted, [id]);
+  assert.ok(!fs.existsSync(left));
+});
+
+test('the panel always gets the tasks that are under way, however old they are', async (t) => {
+  const project = setup(t);
+  const other = path.join(project.root, 'other');
+  fs.mkdirSync(other);
+  const plugin = await connectAs(project, [project.dir, other]);
+  const state = async (folder, keep) => (await plugin.call('panel_state', { folder, keep })).structuredContent;
+  const named = (dir, n, status) => { const id = `2026${String(n + 1000)}120000-${n.toString(16).padStart(4, '0')}`; const from = record(dir, n, status); fs.renameSync(path.join(dir, '.delegate', from), path.join(dir, '.delegate', id)); return id; };
+  const running = named(project.dir, 0, { state: 'running', pid: process.pid });
+  const web = named(project.dir, 1, { state: 'web', worker: 'web' });
+  const odd = named(project.dir, 2, '{');
+  let made = 0;
+  for (const newer of [0, 29, 30, 31, 40]) {
+    while (made < newer) named(project.dir, 10 + made++, { state: ['done', 'failed', 'cancelled'][made % 3] });
+    const s = await state(project.dir); // made by another program, after the first look
+    assert.deepEqual(s.tasks.slice(0, 2).map(x => [x.id, x.state]), [[running, 'running'], [web, 'web']], `${newer} newer ones`);
+    assert.equal(s.tasks.length, 3 + Math.min(newer, 30));
+    assert.equal(new Set(s.tasks.map(x => x.id)).size, s.tasks.length, 'each once');
+    assert.equal(s.tasks.filter(x => x.id === odd)[0].state, 'unreadable');
+    const rest = s.tasks.slice(2).map(x => x.id);
+    assert.deepEqual(rest, [...rest].sort().reverse(), 'newest first');
+    assert.deepEqual((await state(project.dir)).tasks, s.tasks, 'always the same order');
+  }
+  assert.deepEqual((await state(other)).tasks, []);
+  // It finishes: what you look at stays, and the cleanup knows the old ones.
+  fs.writeFileSync(path.join(project.dir, '.delegate', running, 'status.json'), JSON.stringify({ state: 'done', started: '2026-01-01T00:00:00.000Z', pid: 0 }));
+  assert.equal((await state(project.dir)).tasks.some(x => x.id === running), false);
+  assert.equal((await state(project.dir, [running])).tasks.find(x => x.id === running).state, 'done');
+  const finished = (await plugin.call('panel_finished', { folder: project.dir })).structuredContent;
+  assert.deepEqual([finished.ids.length, finished.active, finished.unreadable], [41, 1, 1]);
+  // A second plugin, as after a restart of Antigravity, finds the same.
+  const fresh = await connectAs(project, [project.dir]);
+  assert.equal((await fresh.call('panel_state')).structuredContent.tasks[0].id, web);
+});
+
 test('a worker that writes endlessly does not fill the memory, and a noisy one still answers', async (t) => {
   const { dir } = setup(t);
   const node = (code, opts) => runProcess(process.execPath, ['-e', code], { cwd: dir, timeoutMs: 60000, ...opts });
@@ -784,7 +897,7 @@ w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = 
   const waiting = async folder => (await plugin.call('panel_state', { folder, key })).structuredContent.watching?.id;
   const state = async (folder, id) => (await plugin.call('delegate_result', { folder, id, wait_seconds: 0 })).structuredContent.task.state;
   const copy = async (text) => { fs.writeFileSync(clip, text); await new Promise(r => setTimeout(r, 300)); };
-  const [a, b, c] = [await make(project.dir), await make(project.dir), await make(other)];
+  const [a, b, c, b2] = [await make(project.dir), await make(project.dir), await make(other), await make(other)];
   await wait(project.dir, a);
   assert.equal(await waiting(other), a, 'seen from another project');
   await wait(other, c);
@@ -797,6 +910,15 @@ w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = 
   await copy(`now\nQuotaBridge answer ${c}`);
   assert.deepEqual([await waiting(other), await state(other, c)], [undefined, 'done']);
   await wait(project.dir, a);
+  // Asking for files or the folder, without "wait", leaves the waiting alone. So does a stop meant for an earlier one.
+  const open = (await plugin.call('panel_web_open', { folder: project.dir, id: b, open: 'nothing' })).structuredContent;
+  assert.deepEqual([open.watching.id, open.replaced], [a, null]);
+  const old = open.watching.token;
+  const next = (await wait(other, b2)).structuredContent;
+  assert.deepEqual([next.replaced.id, next.replaced.folder, next.watching.id, next.watching.title], [a, project.dir, b2, 'x']);
+  assert.equal((await plugin.call('panel_web_stop', { token: old })).structuredContent.watching.id, b2, 'the late stop was for a');
+  assert.equal((await plugin.call('panel_web_stop', { token: next.watching.token })).structuredContent.watching, null);
+  await wait(project.dir, a);
   await copy('EXPIRE');
   assert.equal(await waiting(project.dir), undefined);
   fs.rmSync(clip);
@@ -804,7 +926,7 @@ w.watchForAnswer = (id, done) => { const timer = setInterval(() => { let text = 
   await plugin.call('panel_web_answer', { folder: project.dir, id: a, answer: 'by hand' });
   assert.equal(await waiting(project.dir), undefined, 'answered by hand');
   await wait(project.dir, b);
-  await plugin.call('panel_delete', { folder: project.dir, key, ids: [b] });
+  await plugin.call('panel_delete', { folder: project.dir, key, ids: [b], waiting: true });
   assert.equal(await waiting(project.dir), undefined, 'deleted');
 });
 
@@ -830,7 +952,7 @@ test('an incomplete copy of the plugin is noticed during install, and setup show
   assert.match(run(['setup']).stdout, /Antigravity plugin: 0\.9\.0, but this folder has .*install antigravity/);
   // A download with a damaged file.
   const broken = path.join(root, 'broken');
-  for (const f of ['quotabridge.js', 'delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'setup.js', 'package.json', 'LICENSE', 'antigravity', 'skills']) fs.cpSync(path.join(__dirname, '..', f), path.join(broken, f), { recursive: true });
+  for (const f of ['quotabridge.js', 'delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'setup.js', 'package.json', 'LICENSE', 'antigravity', 'skills']) fs.cpSync(path.join(__dirname, '..', f), path.join(broken, f), { recursive: true });
   fs.writeFileSync(path.join(broken, 'antigravity', 'server.js'), 'throw new Error("half a file")');
   const res = spawnSync(process.execPath, [path.join(broken, 'quotabridge.js'), 'install', 'antigravity'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
   assert.notEqual(res.status, 0);

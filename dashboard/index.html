@@ -101,10 +101,12 @@
 
       <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
         <span style="font-size:12px; color:var(--muted);">Server:</span>
-        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" title="Keep this link. Clear sessions, call history and jobs, then reload.">Restart</button>
-        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" title="Reload code from disk. The tunnel URL will change.">Restart completely</button>
-        <span id="restartMsg" style="font-size:12px; color:var(--muted);"></span>
+        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" aria-describedby="quickRestartText">Restart</button>
+        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" aria-describedby="fullRestartText">Restart completely</button>
+        <span id="restartMsg" role="status" style="font-size:12px; color:var(--muted);"></span>
       </div>
+      <p class="restart-help"><strong>Restart:</strong> <span id="quickRestartText">Loading…</span></p>
+      <p class="restart-help"><strong>Restart completely:</strong> <span id="fullRestartText">Loading…</span></p>
 
       <div class="connectors-strip">
         <!-- Claude Web / Plugins -->

@@ -177,6 +177,9 @@
     .logo-mk { font-size: 32px; letter-spacing: 0.12em; }
     .oauth-clients-list { min-height: 0; }
   }
+  .card-header, .card-title { min-width: 0; }
+  .restart-help { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  @media (pointer: coarse) { .btn, .tun-btn { min-height: 40px; } }
   .workspace-card, .security-card {
     display: flex;
     flex-direction: column;
@@ -1678,3 +1681,6 @@
   .input-text:focus-visible, .calls-search:focus-visible { outline: 2px solid var(--gold); }
   .switch input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
   aside:focus, [role=dialog]:focus, [role=alertdialog]:focus { outline: none; }
+
+  /* A phone has room for two numbers next to each other. Last in the file, so it wins. */
+  @media (max-width: 480px) { .telemetry-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }

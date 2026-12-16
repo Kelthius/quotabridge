@@ -19,6 +19,7 @@ const core = require(path.join(APP_DIR, 'delegate.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
 const { killTreeSoon, STOP_WAIT_MS } = require(path.join(APP_DIR, 'safe-run.js'));
 const webchat = require(path.join(APP_DIR, 'webchat.js'));
+const { openHistory, isActive, isFinished } = require(path.join(APP_DIR, 'history.js'));
 
 const { KINDS } = require(path.join(APP_DIR, 'routes.js'));
 
@@ -34,7 +35,8 @@ const children = new Map(); // task id -> running process
 let roots = [];
 const chosen = new Set(); // folders the user picked in the panel
 const PANEL_KEY = crypto.randomBytes(16).toString('hex'); // only the panel gets it, so a chat cannot choose a folder
-let watch = null; // { id, dir, stop }: waiting for you to copy the answer in Gemini
+let watch = null; // { id, dir, title, token, until, stop }: waiting for you to copy the answer in Gemini
+let lastToken = 0; // every waiting gets its own number, so a late "stop" cannot end a newer one
 
 class InputError extends Error {}
 
@@ -163,29 +165,57 @@ function stopWatch() { watch?.stop(); watch = null; }
 /** The one task whose answer is waited for. It may belong to another project than the one shown. */
 function watching() {
   try { if (watch && core.readTask(watch.dir, watch.id).state !== 'web') stopWatch(); } catch { stopWatch(); } // answered or deleted elsewhere
-  return watch && { id: watch.id, folder: watch.dir };
+  return watch && { id: watch.id, folder: watch.dir, title: watch.title, token: watch.token, until: watch.until };
 }
 
-let overview = null; // { at, promise }
+/** Starts waiting for this task. There is one clipboard, so the task that waited before stops waiting. */
+function startWatch(dir, id) {
+  const before = watching();
+  const same = before && before.id === id && before.folder === dir;
+  stopWatch();
+  const mine = watch = { id, dir, title: core.readTask(dir, id).task, token: ++lastToken, until: new Date(Date.now() + webchat.WAIT_MS).toISOString(), stop() {} };
+  mine.stop = webchat.watchForAnswer(id, (answer) => {
+    if (watch === mine) watch = null;
+    try { if (answer && core.readTask(dir, id).state === 'web') core.saveAnswer(dir, id, answer); } catch {} // the user can still paste it
+  });
+  return same ? null : before;
+}
+
+let overview = null; // { asked, promise, done }
+/** The answer carries the time it was read. Requests that come while it is being read share one answer. */
 function getOverview(refresh) {
-  if (refresh || !overview || Date.now() - overview.at > 60000) overview = { at: Date.now(), promise: core.getOverview() };
-  return overview.promise;
+  const age = overview ? Date.now() - overview.asked : Infinity;
+  if (overview && (!overview.done || age < (refresh ? 3000 : 60000))) return overview.promise;
+  const mine = overview = { asked: Date.now(), done: false };
+  mine.promise = core.getOverview().then((o) => { mine.done = true; return { ...o, at: new Date().toISOString() }; }, (e) => { if (overview === mine) overview = null; throw e; });
+  return mine.promise;
+}
+
+const histories = new Map(); // folder -> what is known about its tasks
+function historyOf(dir) {
+  if (!histories.has(dir)) histories.set(dir, openHistory({ ids: () => core.taskIds(dir), read: id => core.readTask(dir, id) }));
+  return histories.get(dir);
 }
 
 /** Looking at a project is not choosing it: only `choose`, a click in the panel, opens one for tasks. */
-function folderState(folder, { fromPanel = false, choose = false } = {}) {
+async function folderState(folder, { fromPanel = false, choose = false, keep = [] } = {}) {
   const recent = core.recentProjects();
   let current = folder || roots[0] || '';
   let problem = '';
-  let tasks = [];
+  let seen = { tasks: [], counts: {}, unread: 0 };
+  let unfinished = [];
   if (current) {
     try {
       if (fromPanel && choose) chosen.add(projectFolder(current));
       current = openFolder(current);
-      tasks = core.listTasks(current).map(t => ({ ...t, canCancel: children.has(t.id), stopping: !!children.get(t.id)?.stopping }));
+      const history = historyOf(current);
+      await history.refresh();
+      seen = history.overview(keep);
+      seen.tasks = seen.tasks.map(t => ({ ...t, canCancel: children.has(t.id), stopping: !!children.get(t.id)?.stopping }));
+      unfinished = core.unfinishedDeletions(current);
     } catch (e) { problem = e.message; current = ''; }
   }
-  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? [...chosen, ...recent] : [])])], tasks, watching: fromPanel ? watching() : null };
+  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? [...chosen, ...recent] : [])])], ...seen, unfinished, watching: fromPanel ? watching() : null };
 }
 
 // --- Tools -------------------------------------------------------------------
@@ -255,7 +285,7 @@ const TOOLS = [
     },
     async run() {
       const quota = await getOverview();
-      const state = folderState();
+      const state = await folderState();
       const recent = state.tasks.slice(0, 5).map(t => `${t.id} ${t.state} ${t.worker}: ${t.task}`);
       return { content: [{ type: 'text', text: `${core.describeOverview(quota)}\n\nRecent tasks in ${state.folder || 'no folder'}:\n${recent.join('\n') || 'none'}` }] };
     }
@@ -340,10 +370,10 @@ const TOOLS = [
   {
     name: 'panel_state',
     description: 'For the QuotaBridge panel: folders and tasks, without quota.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, choose: { type: 'boolean' } }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, choose: { type: 'boolean' }, keep: { type: 'array', items: { type: 'string' }, description: 'Tasks to include even if they are old' } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder, key, choose }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: folderState(folder, { fromPanel: key === PANEL_KEY, choose: choose === true }) }; }
+    async run({ folder, key, choose, keep }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: await folderState(folder, { fromPanel: key === PANEL_KEY, choose: choose === true, keep: Array.isArray(keep) ? keep : [] }) }; }
   },
   {
     name: 'panel_quota',
@@ -379,30 +409,28 @@ const TOOLS = [
   },
   {
     name: 'panel_web_open',
-    description: 'For the QuotaBridge panel: opens the Gemini app or the folder with files to attach, and waits for the answer the user copies.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' }, open: { type: 'string', enum: ['app', 'files', 'nothing'] }, wait: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
+    description: 'For the QuotaBridge panel: opens the Gemini app, the folder with files to attach, or the folder of the task. With "wait": true it waits for the answer the user copies; otherwise a waiting under way is left alone.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' }, open: { type: 'string', enum: ['app', 'files', 'task', 'nothing'] }, wait: { type: 'boolean' } }, required: ['id'], additionalProperties: false },
     _meta: appOnly,
     async run({ folder, id, open, wait }) {
       const dir = openFolder(folder);
       if (core.readTask(dir, id).state !== 'web') throw new InputError(`Task ${id} does not wait for an answer`);
-      if (open === 'files') webchat.openOnDesktop(core.uploadsOf(dir, id).folder);
-      if (open === 'app' && webchat.geminiApp()) webchat.openOnDesktop(webchat.geminiApp());
-      if (wait !== undefined) {
-        stopWatch();
-        if (wait) watch = { id, dir, stop: webchat.watchForAnswer(id, (answer) => {
-          watch = null;
-          try { if (answer && core.readTask(dir, id).state === 'web') core.saveAnswer(dir, id, answer); } catch {} // the user can still paste it
-        }) };
-      }
-      return { content: [{ type: 'text', text: 'Opened' }], structuredContent: { watching: !!watch } };
+      // Waiting starts before anything opens: opening takes time, and a newer click must not be undone by an older one.
+      const replaced = wait === true ? startWatch(dir, id) : null;
+      const target = { files: () => core.uploadsOf(dir, id).folder, task: () => path.join(dir, core.taskAt(dir, id).rel), app: () => webchat.geminiApp() }[open]?.();
+      const opened = target === undefined || (!!target && await webchat.openOnDesktop(target));
+      return { content: [{ type: 'text', text: opened ? 'Opened' : 'Could not open it' }], structuredContent: { opened, replaced, watching: watching() } };
     }
   },
   {
     name: 'panel_web_stop',
-    description: 'For the QuotaBridge panel: stops waiting for a copied answer, whichever project it is for.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'For the QuotaBridge panel: stops waiting for a copied answer, whichever project it is for. With "token", only that waiting.',
+    inputSchema: { type: 'object', properties: { token: { type: 'number' } }, additionalProperties: false },
     _meta: appOnly,
-    async run() { stopWatch(); return { content: [{ type: 'text', text: 'Stopped waiting' }] }; }
+    async run({ token }) {
+      if (token === undefined || watch?.token === token) stopWatch();
+      return { content: [{ type: 'text', text: 'Stopped waiting' }], structuredContent: { watching: watching() } };
+    }
   },
   {
     name: 'panel_web_answer',
@@ -411,8 +439,8 @@ const TOOLS = [
     _meta: appOnly,
     async run({ folder, id, answer }) {
       const dir = openFolder(folder);
-      if (watch?.id === id) stopWatch();
       core.saveAnswer(dir, id, String(answer));
+      if (watch?.id === id && watch.dir === dir) stopWatch();
       return taskAnswer(dir, core.readTask(dir, id, true));
     }
   },
@@ -423,24 +451,33 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     _meta: appOnly,
     async run({ folder }) {
-      const all = core.listTasks(openFolder(folder), Infinity);
-      const count = (...states) => all.filter(t => states.includes(t.state)).length;
+      const history = historyOf(openFolder(folder));
+      await history.refresh(Infinity);
+      const all = history.all();
       return {
         content: [{ type: 'text', text: 'Finished tasks' }],
-        structuredContent: { ids: all.filter(t => !['running', 'web', 'unreadable'].includes(t.state)).map(t => t.id), active: count('running', 'web'), unreadable: count('unreadable') }
+        structuredContent: { ids: all.filter(isFinished).map(t => t.id), active: all.filter(isActive).length, unreadable: all.filter(t => t.state === 'unreadable').length }
       };
     }
   },
   {
     name: 'panel_delete',
     description: 'For the QuotaBridge panel: deletes exactly the tasks the user confirmed, with their answers.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, ids: { type: 'array', items: { type: 'string' }, minItems: 1 } }, required: ['folder', 'key', 'ids'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, ids: { type: 'array', items: { type: 'string' }, minItems: 1 }, waiting: { type: 'boolean', description: 'Also a task that waits for a pasted answer' }, finish: { type: 'boolean', description: 'Finish earlier deletions of these tasks' } }, required: ['folder', 'key', 'ids'], additionalProperties: false },
     _meta: appOnly,
-    async run({ folder, key, ids }) {
+    async run({ folder, key, ids, waiting, finish }) {
       if (key !== PANEL_KEY) throw new InputError('Only the QuotaBridge panel can delete tasks. Close it and open it again');
       const dir = openFolder(folder);
-      const res = core.deleteTasks(dir, ids);
-      if (watch && res.deleted.includes(watch.id)) stopWatch();
+      core.needIds(ids); // all of them, before the first one is deleted
+      const res = {};
+      // A few at a time, so the panel stays usable while thousands are deleted.
+      for (let i = 0; i < ids.length; i += 10) {
+        const some = ids.slice(i, i + 10);
+        const part = finish ? core.finishDeletions(dir, some) : core.deleteTasks(dir, some, { waiting: waiting === true });
+        for (const [name, list] of Object.entries(part)) res[name] = [...(res[name] || []), ...list];
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      watching(); // a deleted task waits for nothing
       return { content: [{ type: 'text', text: `Deleted ${res.deleted.length}` }], structuredContent: res };
     }
   },

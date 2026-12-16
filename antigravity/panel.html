@@ -91,6 +91,11 @@
   <p id="problem" class="bad" role="alert" hidden></p>
   <p id="status" class="bad" role="status" hidden></p>
 
+  <div id="watching" class="box" hidden>
+    <div class="head"><h2>Waiting for your Gemini answer</h2><button type="button" id="stopWatching" aria-describedby="watchingText">Stop waiting</button></div>
+    <p id="watchingText" class="note" role="status"></p>
+  </div>
+
   <div class="box">
     <label class="field" for="folder">Project folder</label>
     <select id="folder"></select>
@@ -100,6 +105,7 @@
       <button type="button" id="keepFolder">Cancel</button>
     </div>
     <p id="left" class="note plansLeft"></p>
+    <p id="quotaNote" class="note warn" role="status"></p>
   </div>
 
   <section>
@@ -133,7 +139,7 @@
     <div class="head"><h2>Tasks in this project</h2><button type="button" id="clear" hidden>Delete finished tasks</button></div>
     <p id="cleared" class="note" role="status"></p>
     <p id="news" class="sr" role="status"></p>
-    <div id="watching" class="row" hidden><span id="watchingText" class="grow note"></span><button type="button" id="stopWatching">Stop waiting</button></div>
+    <div id="unfinished" class="row" hidden><span id="unfinishedText" class="grow note warn"></span><button type="button" id="finishDeleting">Try again</button></div>
     <ul id="tasks"></ul>
     <p id="total" class="note"></p>
     <p id="empty" class="note" hidden>No tasks yet. Start one above, or type /delegate in a chat.</p>
@@ -229,14 +235,41 @@ function resetText(iso, now = Date.now()) {
   return `Resets in ${n} ${unit}${n === 1 ? '' : 's'} (${when(iso)})`;
 }
 
+function resetNode(iso) {
+  const node = el('span', { className: 'reset', textContent: resetText(iso) });
+  if (node.textContent) node.dataset.resets = iso;
+  return node;
+}
+
 let orders = {};
-let checked = ''; // when the numbers on the page were read
-function drawQuota({ workers, orders: byKind }) {
+let sampled = 0; // when the numbers on the page were read from the plans, by the server's clock
+let quotaFailed = false;
+let resets = []; // the reset times still ahead when the numbers were read
+let shownWorkers = '';
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** Old numbers stay on the page with their time, but they no longer decide anything. */
+const quotaOld = () => !!sampled && (quotaFailed || Date.now() - sampled > 15 * 60e3 || resets.some(r => r <= Date.now()));
+/** Which plans can do this kind of task, or undefined when nobody knows right now. */
+const orderOf = k => (quotaOld() ? undefined : orders[k]);
+function drawAge() {
+  const old = quotaOld();
+  $('checked').textContent = sampled ? `Checked at ${clock(sampled)}${old ? '. These numbers are old: press Refresh' : ''}` : '';
+  $('checked').className = old ? 'warn' : '';
+  for (const node of document.querySelectorAll('[data-resets]')) {
+    const text = resetText(node.dataset.resets);
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
+function drawQuota({ workers, orders: byKind, at }) {
+  const time = Date.parse(at) || Date.now();
+  if (time < sampled) return; // an older answer that came late
   orders = byKind;
-  checked = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  sampled = time;
+  quotaFailed = false;
+  resets = workers.flatMap(w => w.limits.map(l => Date.parse(l.resets))).filter(r => r > time).sort((a, b) => a - b);
   const known = workers.filter(w => w.installed && w.limits.length);
   $('left').replaceChildren(...known.map(w => el('span', { textContent: `${PLAN_NAMES[w.name]}: ${w.limits.map(l => `${left(l.left)} left ${WINDOWS[l.window]?.[1] || l.window}`).join(', ')}`, className: w.limits.some(l => l.left < USED_UP) ? 'warn' : '' })),
-    el('span', { textContent: `Checked at ${checked}` }));
+    el('span', { id: 'checked' }));
   const off = workers.filter(w => !w.installed).map(w => PLAN_NAMES[w.name] || w.name);
   $('off').textContent = off.length ? `Not connected: ${off.join(', ')}. To add one, run "node quotabridge.js setup".` : '';
   $('plans').replaceChildren(...workers.filter(w => w.installed).map(w => {
@@ -247,12 +280,17 @@ function drawQuota({ workers, orders: byKind }) {
       card.append(el('div', { className: 'limit' },
         el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${left(l.left)} left` })),
         el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${left(l.left)} left` }),
-        el('span', { className: 'reset', textContent: resetText(l.resets) })));
+        resetNode(l.resets)));
     }
     if (w.limits.some(l => l.left < USED_UP)) card.append(el('p', { className: 'note warn', textContent: 'Almost or fully used up, so Automatic leaves it out for now.' }));
     return card;
   }), el('div', { className: 'plan' }, el('b', { textContent: 'Gemini web' }),
     el('span', { className: 'note', textContent: 'You copy and paste. Google shows what is left only in Gemini itself: Settings, then Usage Limits.' })));
+  drawAge();
+  // An open list would close when its entries are replaced, so that happens only for new ones.
+  const entries = JSON.stringify(workers.map(w => [w.name, w.installed]));
+  if (entries === shownWorkers) return showKind();
+  shownWorkers = entries;
   const chosen = $('worker').value || 'auto';
   $('worker').replaceChildren(el('option', { value: 'auto', textContent: 'Automatic' }),
     ...workers.map(w => el('option', { value: w.name, textContent: PLAN_NAMES[w.name] || w.name, disabled: !w.installed })),
@@ -263,6 +301,7 @@ function drawQuota({ workers, orders: byKind }) {
 
 let folder = '';
 const open = new Map(); // task id -> details, once loaded
+const seenActive = new Set(); // tasks that were under way while you looked: they stay in the list when they finish
 let drawn = '';
 
 function drawState(state) {
@@ -279,9 +318,9 @@ function drawState(state) {
   if ($('otherRow').hidden) select.value = folder;
   if (!folder) { select.value = ''; $('otherRow').hidden = false; }
   showTarget();
-  const other = state.watching && state.watching.folder !== folder;
-  $('watching').hidden = !other;
-  if (other) $('watchingText').textContent = `Waiting for the answer you copy in Gemini, for a task in ${nameOf(state.watching.folder)}.`;
+  for (const t of state.tasks) if (['running', 'web'].includes(t.state)) seenActive.add(t.id);
+  drawWatching(state.watching);
+  drawUnfinished(state.unfinished || []);
 
   // Redraw only on change, so selected text and keyboard focus survive the polling.
   const key = JSON.stringify([state.tasks, state.watching, [...open]]);
@@ -297,15 +336,38 @@ function drawState(state) {
   const counted = state.tasks.filter(t => t.tokens);
   const sum = key => counted.reduce((n, t) => n + t.tokens[key], 0).toLocaleString();
   $('total').textContent = counted.length ? `In ${counted.length === 1 ? 'one finished task' : `${counted.length} finished tasks`} of this list, the other plans used ${sum('used')} tokens. Their answers came to about ${sum('answer')}.` : '';
-  $('empty').hidden = state.tasks.length > 0;
+  $('empty').hidden = state.tasks.length > 0 || state.unread > 0;
   $('tasks').hidden = state.tasks.length === 0;
-  $('clear').hidden = !state.tasks.some(t => !['running', 'web', 'unreadable'].includes(t.state));
+  // Also for finished tasks that are too old for this list.
+  $('clear').hidden = !['done', 'failed', 'stopped', 'cancelled'].some(s => (state.counts || {})[s]);
+}
+
+function drawWatching(w) {
+  $('watching').hidden = !w;
+  const text = w ? `“${w.title}” in ${nameOf(w.folder)}. Copy Gemini's answer and it is saved here, until ${clock(Date.parse(w.until))} (15 minutes at most).` : '';
+  if ($('watchingText').textContent !== text) $('watchingText').textContent = text;
+}
+/** Ends exactly the waiting you see. If another one began meanwhile, that one goes on. */
+async function stopWaiting(token) {
+  $('stopWatching').disabled = true;
+  $('stopWatching').textContent = 'Stopping…';
+  try {
+    const { watching } = await call('panel_web_stop', { token }, 20);
+    if (last) last.watching = watching;
+    redraw();
+    if (!last) drawWatching(watching);
+  } finally { $('stopWatching').disabled = false; $('stopWatching').textContent = 'Stop waiting'; }
+}
+function drawUnfinished(ids) {
+  $('unfinished').hidden = !ids.length;
+  if (ids.length) $('unfinishedText').textContent = `${ids.length === 1 ? 'One deletion is' : `${ids.length} deletions are`} not finished. A file was probably open in another program. What is left is in ${ids.length === 1 ? `.delegate/deleted-${ids[0]}` : `.delegate, in ${ids.length} folders named deleted-…`} in ${folder}`;
 }
 
 let before = null; // { folder, states }: to tell screen readers what finished since the last look
 function tellNews(tasks) {
   const same = before?.folder === folder ? before.states : {};
   const done = tasks.filter(t => ['running', 'web'].includes(same[t.id]) && same[t.id] !== t.state);
+  if (done.some(t => same[t.id] === 'running')) quotaDue = Date.now() + 3000; // it used some
   if (done.length) $('news').textContent = done.map(t => `${STATES[t.state]?.[0] || t.state}: ${t.task}`).join('. ');
   before = { folder, states: Object.fromEntries(tasks.map(t => [t.id, t.state])) };
 }
@@ -344,8 +406,9 @@ const small = text => el('p', { className: 'note', textContent: text });
 function drawDetail(t, full) {
   const box = el('div', { className: 'detail' });
   const part = (title, text, tone = '', ...extra) => box.append(el('div', { className: 'part' }, el('h3', { textContent: title, className: tone }), ...extra), el('pre', { textContent: text, tabIndex: 0, ariaLabel: title }));
-  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t.id))); return box; }
+  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t))); return box; }
   if (t.state === 'unreadable') { box.append(small(`QuotaBridge cannot tell what this is, so it leaves it alone. If you do not need it, delete the folder .delegate/${t.id} in your project yourself.`)); return box; }
+  if (t.state === 'running' && !t.canCancel) box.append(small('This task was started in another window, chat, or terminal. Stop it there.'));
   if (!full) { box.append(small('Loading…')); return box; }
   if (full.result) {
     const copy = el('button', { type: 'button', textContent: 'Copy answer', onclick: () => copyText(full.result.trim()).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Copying is blocked here'; }).then(() => setTimeout(() => { copy.textContent = 'Copy answer'; }, 2000)) });
@@ -365,16 +428,20 @@ function drawDetail(t, full) {
   part('Task', full.task.trim());
   if (t.state !== 'running') {
     const again = ['failed', 'stopped', 'cancelled'].includes(t.state) && KINDS[t.kind] && !['review', 'log'].includes(t.kind);
-    box.append(el('div', { className: 'actions' }, ...(again ? [el('button', { type: 'button', textContent: 'Write it into the form again', onclick: () => useAgain(t.kind, full.task.trim()) })] : []), deleteButton(t.id)));
+    box.append(el('div', { className: 'actions' }, ...(again ? [el('button', { type: 'button', textContent: 'Write it into the form again', onclick: () => useAgain(t.kind, full.task.trim()) })] : []), deleteButton(t)));
   }
   return box;
 }
 function useAgain(taskKind, text) {
   return run(async () => {
-    if ($('task').value.trim() && $('task').value.trim() !== text) { $('task').focus(); throw new Error('You are already writing another task. Start or clear that one first.'); }
+    const filled = ['task', 'log', 'files'].find(id => $(id).value.trim() && $(id).value.trim() !== (id === 'task' ? text : ''));
+    if (filled) { $(filled).focus(); throw new Error('You are already writing another task. Start or clear that one first.'); }
+    clearMissing();
     $('kind').value = taskKind;
     $('task').value = text;
+    draft++;
     showKind();
+    $('formNote').textContent = 'The text and the kind of task are back in the form. Check the plan before you start.';
     $('task').focus();
   });
 }
@@ -409,32 +476,49 @@ function askTwice(button, prepare) {
   };
   return button;
 }
-const tasksText = n => `${n} finished ${n === 1 ? 'task' : 'tasks'}`;
-function removeTasks(project, ids, note) {
+const tasksText = (n, what = 'finished ') => `${n} ${what}${n === 1 ? 'task' : 'tasks'}`;
+function removeTasks(project, ids, { note = '', what = 'finished ', ...how } = {}) {
   return runFor(project, async () => {
     $('clear').disabled = true;
     try {
-      const { deleted, kept, failed } = await call('panel_delete', { key: PANEL_KEY, folder: project, ids });
-      if (project !== folder) return;
-      for (const id of deleted) open.delete(id);
-      $('cleared').textContent = `Deleted ${tasksText(deleted.length)}.${kept.length ? ` Kept ${kept.length} that changed meanwhile.` : ''}${note}`;
-      await poll();
-      if (failed.length) throw new Error(`Could not delete ${failed.length}, probably because a file is open in another program: ${failed[0].error}`);
+      const { deleted = [], kept = [], failed = [], pending = [], absent = [] } = await call('panel_delete', { key: PANEL_KEY, folder: project, ids, ...how });
+      for (const id of [...deleted, ...pending.map(p => p.id), ...absent]) forget(project, id);
+      if (project === folder) await poll(); // the message comes together with the new list
+      if (project === folder) {
+        $('cleared').textContent = [
+          deleted.length || !(kept.length || failed.length || pending.length) ? `Deleted ${tasksText(deleted.length, what)}.` : 'Nothing was deleted.',
+          kept.length && `Kept ${kept.length} that changed meanwhile.`,
+          absent.length && `${absent.length} ${absent.length === 1 ? 'was' : 'were'} already gone.`, note
+        ].filter(Boolean).join(' ');
+      }
+      // Said even if you are in another project by now: this is about files on your disk.
+      const bad = [
+        failed.length && `Could not delete ${tasksText(failed.length, '')}; nothing in ${failed.length === 1 ? 'it' : 'them'} was changed. Probably a file is open in another program: ${failed[0].error}`,
+        pending.length && `${tasksText(pending.length, '')} ${pending.length === 1 ? 'is' : 'are'} only partly deleted. Close the program that uses the files, then press "Try again" above the task list: ${pending[0].error}`
+      ].filter(Boolean).join('\n');
+      if (bad) throw new Error(bad);
     } finally { $('clear').disabled = false; }
   });
 }
-function deleteButton(id) {
+function deleteButton(t) {
   const button = el('button', { type: 'button', textContent: 'Delete task' });
-  button.dataset.focus = `delete-${id}`;
-  return askTwice(button, project => ({ question: 'Delete it and its answer?', action: () => removeTasks(project, [id], '') }));
+  button.dataset.focus = `delete-${t.id}`;
+  const waiting = t.state === 'web';
+  return askTwice(button, project => ({ question: waiting ? 'Delete it? It still waits for an answer.' : 'Delete it and its answer?', action: () => removeTasks(project, [t.id], { what: '', ...(waiting ? { waiting } : {}) }) }));
 }
 
 // --- Gemini web: the person copies the text there and the answer back --------
 
 const GEMINI_URL = 'https://gemini.google.com/app';
-const drafts = new Map(); // task id -> answer typed so far, kept across redraws
-const notes = new Map(); // task id -> what happened after a click, kept across redraws
-const packs = new Map(); // task id -> text to copy, loaded early because copying must follow the click directly
+// All three belong to one task of one project, see keyOf.
+const drafts = new Map(); // answer typed so far, kept across redraws
+const notes = new Map(); // { text, blocked } after a click, kept across redraws
+const packs = new Map(); // text to copy, loaded early because copying must follow the click directly
+const keyOf = (dir, id) => `${dir}\n${id}`;
+function forget(dir, id) {
+  for (const map of [drafts, notes, packs]) map.delete(keyOf(dir, id));
+  if (dir === folder) { open.delete(id); seenActive.delete(id); }
+}
 
 function copyText(text) {
   const area = el('textarea', { value: text });
@@ -448,45 +532,84 @@ function copyText(text) {
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
 }
 
-let pickUp = true; // the checkbox below
+let pickUp = true; // the checkbox below: only what a later Copy does, never what happens now
+let copying = false; // one Copy at a time, so a double click or a slow one cannot confuse two tasks
+
+/** Copying, opening Gemini, and waiting are three steps. Each says itself what became of it. */
+async function copyTask(dir, id, pack, app) {
+  if (copying) return;
+  copying = true;
+  const key = keyOf(dir, id);
+  try {
+    let timer;
+    // Copying must follow the click directly, so it comes first. A browser that asks may never answer.
+    const copied = await Promise.race([copyText(pack.text).then(() => true, () => false), new Promise((resolve) => { timer = setTimeout(resolve, 8000, false); })]);
+    clearTimeout(timer);
+    if (!copied) {
+      notes.set(key, { blocked: true, text: 'The task was not copied: this window may not use the clipboard. Upload the file below to Gemini instead.' });
+      return redraw();
+    }
+    const wait = pickUp;
+    notes.set(key, { text: 'Copied.' });
+    redraw();
+    await runFor(dir, async () => {
+      const [link, res] = await Promise.all([
+        app ? true : request('ui/open-link', { url: GEMINI_URL }, 20).then(r => !r?.isError, () => false),
+        call('panel_web_open', { folder: dir, id, open: app ? 'app' : 'nothing', ...(wait ? { wait } : {}) })
+      ]);
+      notes.set(key, { text: ['Copied.', link && res.opened !== false ? '' : app ? 'The Gemini app could not be opened. Open it yourself.' : `Gemini could not be opened. Go to ${GEMINI_URL}`, replacedText(res.replaced)].filter(Boolean).join(' ') });
+      if (wait && !pickUp && res.watching?.id === id) await stopWaiting(res.watching.token); // switched off meanwhile
+    });
+    redraw();
+    await poll();
+  } finally { copying = false; }
+}
+const replacedText = r => (r ? `“${r.title}” in ${nameOf(r.folder)} no longer waits for a copied answer. Paste that one yourself.` : '');
+/** Only ever after a click on it, for a task that you uploaded or copied by hand. */
+const startWaiting = (dir, id) => runFor(dir, async () => {
+  const { replaced } = await call('panel_web_open', { folder: dir, id, wait: true });
+  notes.set(keyOf(dir, id), { ...notes.get(keyOf(dir, id)), text: replacedText(replaced) });
+  await poll();
+});
+
+/** The folder with the files to attach, or the one with the text itself. It never changes what is waited for. */
+const openFolderOf = (dir, id, open) => runFor(dir, async () => {
+  if ((await call('panel_web_open', { folder: dir, id, open })).opened === false) throw new Error(`The folder could not be opened. Open it yourself: ${dir}, .delegate, ${id}`);
+});
 
 function drawWeb(t) {
-  const pack = packs.get(t.id);
   const dir = folder; // a click belongs to the project it was drawn for
-  const note = el('p', { className: 'note', role: 'status', textContent: notes.get(t.id) || '' });
-  const say = (text) => { notes.set(t.id, text); note.textContent = text; };
-  const button = (key, props) => { const b = el('button', { type: 'button', ...props }); b.dataset.focus = `${key}-${t.id}`; return b; };
-  if (!pack) call('panel_web_text', { folder: dir, id: t.id }).then((p) => { packs.set(t.id, p); redraw(); }, e => say(e.message));
+  const key = keyOf(dir, t.id);
+  const pack = packs.get(key);
+  const said = notes.get(key) || {};
+  const note = el('p', { className: `note${said.blocked ? ' warn' : ''}`, role: 'status', textContent: said.text || '' });
+  const say = (text) => { notes.set(key, { ...notes.get(key), text }); note.textContent = text; };
+  const button = (name, props) => { const b = el('button', { type: 'button', ...props }); b.dataset.focus = `${name}-${t.id}`; return b; };
+  if (!pack) call('panel_web_text', { folder: dir, id: t.id }).then((p) => { packs.set(key, p); redraw(); }, e => say(e.message));
 
-  // Copying must follow the click directly, so it comes first.
-  const go = app => copyText(pack.text).then(() => true, () => false).then(copied => run(async () => {
-    if (!app) request('ui/open-link', { url: GEMINI_URL }).catch(() => {}); // the address below is the way out
-    const other = pickUp && last?.watching && last.watching.id !== t.id;
-    say((other ? `The other Gemini task${last.watching.folder === dir ? '' : ` in ${nameOf(last.watching.folder)}`} no longer waits for a copied answer; paste that one yourself. ` : '') + (copied ? `Copied. ${app ? '' : `If Gemini did not open, go to ${GEMINI_URL}`}` : `Copying is blocked here. Upload this file to Gemini instead: ${pack.file}`));
-    await call('panel_web_open', { folder: dir, id: t.id, open: app ? 'app' : 'nothing', wait: pickUp });
-    await poll();
-  }));
   const actions = el('div', { className: 'actions' },
-    button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => go(false) }));
-  if (pack?.app) actions.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => go(true) }));
+    button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => copyTask(dir, t.id, pack, false) }));
+  if (pack?.app) actions.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => copyTask(dir, t.id, pack, true) }));
   const files = pack?.uploads || [];
-  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => run(() => call('panel_web_open', { folder: dir, id: t.id, open: 'files' })) }));
+  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => openFolderOf(dir, t.id, 'files') }));
 
-  const waits = last?.watching?.id === t.id;
+  const waits = last?.watching?.id === t.id && last.watching.folder === dir;
   const check = el('input', { type: 'checkbox', checked: pickUp, onchange: () => {
     pickUp = check.checked;
     redraw();
-    // Waiting starts with the copying. Ticked again later, it goes on for the task that was copied.
-    if (waits && !pickUp) run(async () => { await call('panel_web_stop'); await poll(); });
-    else if (!waits && pickUp && notes.has(t.id)) run(async () => { await call('panel_web_open', { folder: dir, id: t.id, wait: true }); await poll(); });
+    if (!pickUp && last?.watching) run(() => stopWaiting(last.watching.token));
   } });
   check.dataset.focus = `pick-${t.id}`;
   const steps = el('ol', { className: 'steps' },
     el('li', { textContent: `Paste it into Gemini (Ctrl+V, on a Mac Cmd+V)${files.length ? ', but do not send it yet' : ' and send it'}.` }),
     ...(files.length ? [el('li', { textContent: `Drag ${files.length === 1 ? 'this file' : `these ${files.length} files`} in as well, then send: ${files.join(', ')}` })] : []),
-    el('li', { textContent: `When Gemini is done, press the copy button under its answer.${pickUp ? ' It then appears here by itself.' : ' Then paste it below and press Save answer.'}` }));
+    el('li', { textContent: `When Gemini is done, press the copy button under its answer.${waits || (pickUp && !said.blocked) ? ' It then appears here by itself.' : ' Then paste it below and press Save answer.'}` }));
 
-  const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(t.id) || '', oninput: () => drafts.set(t.id, answer.value) });
+  const fallback = () => el('div', {}, small(pack?.file || ''), el('div', { className: 'actions' },
+    button('folder', { textContent: 'Open the folder with this file', onclick: () => openFolderOf(dir, t.id, 'task') }),
+    button('gemini', { textContent: 'Open Gemini', onclick: () => request('ui/open-link', { url: GEMINI_URL }, 20).then((r) => { if (r?.isError) throw r; }).catch(() => showProblem(`Gemini could not be opened. Go to ${GEMINI_URL}`)) })));
+
+  const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(key) || '', oninput: () => drafts.set(key, answer.value) });
   answer.dataset.focus = answer.id;
   const save = button('save', { textContent: 'Save answer', onclick: () => {
     if (!answer.value.trim()) { say('Paste the answer first.'); answer.focus(); return; }
@@ -494,17 +617,18 @@ function drawWeb(t) {
       save.disabled = true;
       try {
         const { task } = await call('panel_web_answer', { folder: dir, id: t.id, answer: answer.value });
-        drafts.delete(t.id); packs.delete(t.id); notes.delete(t.id);
+        for (const map of [drafts, notes, packs]) map.delete(key);
         if (dir === folder) open.set(t.id, task);
         await poll();
       } finally { save.disabled = false; }
     });
   } });
   return [
-    actions, note, steps,
-    el('p', { className: `note${waits ? ' ok' : ''}`, role: 'status', textContent: waits ? 'Waiting for your copied answer (up to 15 minutes). Untick the box to stop.' : notes.has(t.id) ? 'Not waiting for a copied answer now. Paste it below, or copy the task again.' : '' }),
-    el('label', { className: 'check' }, check, 'Pick up the answer when I copy it'),
-    small('For this, QuotaBridge looks at your clipboard from your click on Copy until the answer is there, at most 15 minutes. It only takes a text that ends with the number of this task and ignores everything else.'),
+    actions, note, ...(said.blocked ? [fallback()] : []), steps,
+    el('p', { className: `note${waits ? ' ok' : ''}`, role: 'status', textContent: waits ? `Waiting for your Gemini answer until ${clock(Date.parse(last.watching.until))}.` : said.text ? 'Not waiting for a copied answer now.' : '' }),
+    ...(waits ? [] : [el('div', { className: 'actions' }, button('wait', { textContent: 'Start waiting for answer', onclick: () => startWaiting(dir, t.id) }))]),
+    el('label', { className: 'check' }, check, 'Automatically pick up answers after I copy a task'),
+    small('While it waits, QuotaBridge looks at your clipboard, at most 15 minutes. It only takes a text that ends with the number of this task and ignores everything else.'),
     el('label', { className: 'field gap', htmlFor: answer.id, textContent: 'Or paste the answer yourself' }), answer,
     el('div', { className: 'actions' }, save),
     small(`${pack ? `About ${Math.ceil(pack.text.length / 4).toLocaleString()} tokens. If it is too long to paste, upload this file: ${pack.file}. ` : ''}Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.`)
@@ -553,7 +677,7 @@ function poll(choose = false) {
 async function look(choose) {
   const mine = view;
   try {
-    const state = await call('panel_state', { key: PANEL_KEY, choose, ...(folder ? { folder } : {}) }, 30);
+    const state = await call('panel_state', { key: PANEL_KEY, choose, keep: [...new Set([...open.keys(), ...seenActive])], ...(folder ? { folder } : {}) }, 30);
     if (mine !== view) return;
     // Reload open answers whose state changed since they were loaded, or that were never loaded.
     for (const t of state.tasks) {
@@ -561,26 +685,53 @@ async function look(choose) {
       if (full ? full.state !== t.state || full.error !== t.error : full === null && !['web', 'unreadable'].includes(t.state)) await loadDetail(t.id);
       if (mine !== view) return;
     }
-    if (!last && state.tasks[0]?.state === 'web' && state.tasks[0].worker === 'web') open.set(state.tasks[0].id, null);
+    const newest = state.tasks.reduce((a, b) => (a && a.id > b.id ? a : b), null);
+    if (!last && newest?.state === 'web' && newest.worker === 'web') open.set(newest.id, null);
     last = state;
     drawState(state);
   } catch (e) { if (mine === view) showStatus(e.message); }
 }
-async function loadQuota(refresh) {
-  $('refresh').disabled = true;
-  try { drawQuota(await call('panel_quota', { refresh })); } catch (e) {
-    orders = {}; // unknown is not the same as empty
-    showKind();
-    $('left').textContent = `Could not check what is left: ${e.message}. You can still start a task.${checked ? ` The numbers below are from ${checked}.` : ''}`;
-    if (!checked) $('plans').replaceChildren(small('Not known. Press Refresh to try again.'));
-  } finally { $('refresh').disabled = false; }
+let loading = null;
+function loadQuota(refresh) {
+  loading ||= (async () => {
+    $('refresh').disabled = true;
+    try { drawQuota(await call('panel_quota', { refresh })); $('quotaNote').textContent = ''; } catch (e) {
+      quotaFailed = true; // unknown is not the same as empty, so this never blocks Start
+      if (!sampled) orders = {};
+      showKind();
+      $('quotaNote').textContent = `Could not check what is left: ${e.message}. You can still start a task.`;
+      if (sampled) drawAge(); else $('plans').replaceChildren(small('Not known. Press Refresh to try again.'));
+    } finally { $('refresh').disabled = false; loading = null; }
+  })();
+  return loading;
 }
+let quotaDue = Infinity; // a check a moment after a task ended
+let usedReset = 0; // each reset time leads to one check, whatever comes back
+/** Called every few seconds while the panel is visible. */
+function quotaTick(now = Date.now()) {
+  if (document.hidden) return;
+  drawAge();
+  showTarget();
+  const reset = resets.find(r => r > usedReset);
+  const due = reset && now >= reset + 5000;
+  if (due) usedReset = Math.max(...resets.filter(r => r <= now));
+  if (now >= quotaDue || due) { quotaDue = Infinity; return loadQuota(true); }
+}
+/** Back after a while: the numbers may have changed. */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (sampled && Date.now() - sampled > 5 * 60e3) loadQuota(true);
+  if (!polling && (folder || last)) poll();
+});
 function switchFolder(target) {
   stopAsking();
   view++;
   $('cleared').textContent = '';
+  clearMissing();
+  if (!starting) $('formNote').textContent = '';
   folder = target;
   open.clear();
+  seenActive.clear();
   drawn = '';
   last = null;
   $('tasks').replaceChildren();
@@ -610,7 +761,8 @@ $('useOther').onclick = () => run(async () => {
   await switchFolder(state.folder);
 });
 $('refresh').onclick = () => loadQuota(true);
-$('stopWatching').onclick = () => run(async () => { await call('panel_web_stop'); await poll(); });
+$('stopWatching').onclick = () => run(() => stopWaiting(last?.watching?.token));
+$('finishDeleting').onclick = () => removeTasks(folder, last?.unfinished || [], { what: '', finish: true });
 const KINDS = {
   search: { label: 'Task', hint: 'The worker does not see your chat, so name the files and the answer you want.', example: 'Find every place that reads the config file. List path:line.' },
   think: { label: 'Question', hint: 'The worker does not see your chat.', example: 'Why can two orders get the same number? Propose a fix, do not change files.' },
@@ -628,7 +780,7 @@ function showTarget() {
   const why = !$('otherRow').hidden ? (folder ? 'Press "Use this folder" or "Cancel" first.' : 'Choose a project folder first.')
     : !last ? 'Loading the project…'
       : $('worker').selectedOptions[0]?.disabled ? 'This plan is not available. Choose another one.'
-        : $('worker').value === 'auto' && orders[kind()]?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota left" below.' : 'Choose Gemini web, or see "Quota left" below.'}` : '';
+        : $('worker').value === 'auto' && orderOf(kind())?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota left" below.' : 'Choose Gemini web, or see "Quota left" below.'}` : '';
   $('startButton').disabled = starting || !!why;
   $('clear').disabled = !$('otherRow').hidden || !last;
   $('target').replaceChildren(...(why ? [why] : [KINDS[kind()].edits && !viaWeb() ? 'Will change files in ' : 'Project: ', el('b', { textContent: nameOf(folder), title: folder })]));
@@ -644,7 +796,7 @@ function showKind() {
   $('task').placeholder = k.example;
   $('logRow').hidden = kind() !== 'log';
   $('filesRow').hidden = !viaWeb() || ready();
-  const order = orders[kind()];
+  const order = orderOf(kind());
   $('planNote').textContent = viaWeb() ? 'Uses the limits of the Gemini app, not those of Antigravity. Nothing is sent until you paste it.'
     : $('worker').value === 'auto' && order?.length ? `Automatic tries ${order.map(n => PLAN_NAMES[n]).join(', then ')}. The task and the files it opens go to that provider.`
       : $('worker').value !== 'auto' ? 'The task and the files it opens go to this provider. No other plan is tried.' : '';
@@ -657,7 +809,8 @@ function clearMissing() {
   $('formNote').textContent = '';
   for (const id of ['task', 'log', 'files']) $(id).ariaInvalid = null;
 }
-for (const id of ['task', 'log', 'files', 'kind', 'worker']) $(id).addEventListener('input', clearMissing);
+let draft = 0;
+for (const id of ['task', 'log', 'files', 'kind', 'worker']) for (const type of ['input', 'change']) $(id).addEventListener(type, () => { draft++; clearMissing(); });
 $('kind').onchange = showKind;
 $('worker').onchange = showKind;
 askTwice($('clear'), async (project) => {
@@ -667,11 +820,11 @@ askTwice($('clear'), async (project) => {
   const rest = [active && `${active} running or waiting`, unreadable && `${unreadable} that cannot be read`].filter(Boolean).join(' and ');
   return {
     question: `Delete ${tasksText(ids.length)} from ${nameOf(project)}?${older ? ` ${older} of them are older than this list.` : ''}`,
-    action: () => removeTasks(project, ids, rest && ` Kept ${rest}.`)
+    action: () => removeTasks(project, ids, { note: rest && `Kept ${rest}.` })
   };
 });
-/** Everything you can fill in, to see whether you changed it while a task was starting. */
-const filledIn = () => JSON.stringify(['kind', 'task', 'log', 'files', 'worker'].map(id => $(id).value));
+/** Changes when you type anything or change the project, so going back and typing the same is still a new draft. */
+const draftNow = () => JSON.stringify([view, draft, ...['kind', 'task', 'log', 'files', 'worker'].map(id => $(id).value)]);
 $('form').onsubmit = e => {
   e.preventDefault();
   if ($('startButton').disabled) return;
@@ -682,7 +835,7 @@ $('form').onsubmit = e => {
   if (kind() === 'log' && !$('log').value.trim()) return missing('log', 'Enter the log file first.');
   if (!task && !ready()) return missing('task', 'Write the task first.');
   if (viaWeb() && !ready() && !files.length) return missing('files', 'Enter at least one file or folder.');
-  const sent = filledIn();
+  const sent = draftNow();
   runFor(project, async () => {
     const web = viaWeb();
     const log = $('log').value.trim();
@@ -697,16 +850,18 @@ $('form').onsubmit = e => {
       const started = web
         ? await call('panel_web', { folder: project, source: ready() ? kind() : 'task', task, files, log })
         : await call(tool, { folder: project, ...input, worker: $('worker').value, wait_seconds: 0 });
-      if (filledIn() === sent) { // otherwise you are already writing the next task
+      const same = draftNow() === sent;
+      if (same) { // otherwise you are already writing the next task
         $('task').value = '';
         if (KINDS[kind()].edits) $('kind').value = 'search'; // edits are allowed per task
         showKind();
       }
-      $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the task list.` : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
+      // An error about what you are writing now is more important.
+      if ($('formNote').className !== 'bad') $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the task list.` : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
       if (project === folder) open.set(started.task.id, started.task);
       await poll();
     } catch (err) {
-      $('formNote').textContent = '';
+      if ($('formNote').className !== 'bad') $('formNote').textContent = '';
       throw err;
     } finally { starting = false; showTarget(); }
   });
@@ -717,7 +872,7 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.5' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.5.1' }, appCapabilities: {}
     }, 20);
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });
@@ -726,9 +881,10 @@ showKind();
   await poll();
   setInterval(() => { if (!document.hidden) for (const age of document.querySelectorAll('[data-started]')) age.textContent = ` · ${ageText(age.dataset.started)}`; }, 1000);
   let ticks = 0;
+  setInterval(() => quotaTick(), 5000);
   setInterval(() => {
     const busy = last?.watching || last?.tasks.some(t => t.state === 'running');
-    if (!document.hidden && folder && !polling && (busy || ++ticks % 4 === 0)) poll();
+    if (!document.hidden && (folder || last?.watching) && !polling && (busy || ++ticks % 4 === 0)) poll();
   }, 2000);
 })();
 </script>

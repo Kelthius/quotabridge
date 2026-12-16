@@ -193,7 +193,7 @@ Only Antigravity and OpenCode Go report their remaining quota to scripts. For Co
 - A chat in Antigravity can only use folders that are open there or that you chose in the panel. If Antigravity does not say which folders are open, it can use none until you choose one.
 - It never uses the "skip all permissions" options, and only one `--write` task runs per project.
 - It never reads login files. It uses `OPENCODE_API_KEY` only if you set it, and `GEMINI_API_KEY` only after you agreed in `setup`. It hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
-- Tasks and answers stay in `.delegate/` inside the project, which Git ignores. In the panel, you can delete one task or all finished ones. You can also delete the whole folder when no task is running.
+- Tasks and answers stay in `.delegate/` inside the project, which Git ignores. In the panel, you can delete one task or all finished ones. If a program still has one of the files open, the panel says which part is left and offers to try again. You can also delete the whole folder when no task is running.
 
 `.quotabridgeignore` and the approval window protect the QuotaBridge server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.
 

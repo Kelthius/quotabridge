@@ -1177,9 +1177,31 @@ async function revertCall(id){
 }
 /** Who can reach this server, in words. */
 function reachOf(d){
-  if (!d || d.tunnelMode === 'none') return { badge: 'ONLY THIS COMPUTER', text: 'Only this computer', tone: 'ok' };
+  if (!d) return { badge: 'CHECKING WHO CAN REACH IT', text: 'Checking…', tone: 'info' };
+  if (d.tunnelMode === 'none') return { badge: 'ONLY THIS COMPUTER', text: 'Only this computer', tone: 'ok' };
   if (!d.mcpBaseUrl) return { badge: 'NO PUBLIC ADDRESS YET', text: 'No public address yet', tone: 'info' };
   return { badge: 'PUBLIC ADDRESS', text: 'Public address, protected by sign-in', tone: 'info' };
+}
+
+/** What may run. Blocking the free shell does not block the commands you allowed yourself. */
+function commandsOf(d){
+  if (d.readOnly || d.profilesSummary?.activeProfileReadOnly) return 'READ-ONLY, NO COMMANDS';
+  if (!d.disableShell && !d.profilesSummary?.activeProfileShellDisabled) return 'FREE SHELL ON';
+  const kind = d.profilesSummary?.activeProfileKind || 'default';
+  return d.presetsCount || ['csharp', 'rust', 'node', 'python', 'cli_restricted'].includes(kind) ? 'FREE SHELL BLOCKED, ALLOWED COMMANDS CAN RUN' : 'FREE SHELL BLOCKED';
+}
+
+/** What each restart button does, as the server does it: see softRestart and scheduleFullRestart. */
+function restartEffects(d){
+  if (!d) return { quick: '', full: '' };
+  const ends = 'Ends sessions and background jobs, and clears the call history with its undo copies.';
+  return {
+    quick: 'Keeps this address. ' + ends,
+    full: 'Closes the program and starts it again with its current files. ' + ({
+      none: 'The address on this computer stays the same.',
+      funnel: 'The Tailscale address stays the same.'
+    }[d.tunnelMode] || 'The public address changes, so your web AI needs the new link.')
+  };
 }
 
 // Drawers and questions, for people who use the keyboard or a screen reader. The code that opens and
@@ -4371,7 +4393,7 @@ async function restartServer(mode){
   }
 }
 function confirmFullRestart(){
-  if (!confirm('Full restart re-reads the server code from disk. The Cloudflare tunnel URL changes, so this dashboard link and your AI connector link may stop working. Continue?')) return;
+  if (restartPending || !confirm('Restart completely? ' + (restartEffects(lastDashboard).full || 'The public address may change.') + ' Running work is ended.')) return;
   restartServer('hard');
 }
 async function waitForRestart(){
@@ -5793,9 +5815,8 @@ async function tick(){
     const effDisableShell = !!d.disableShell || !!d.profilesSummary?.activeProfileShellDisabled;
     const badgeParts = ['ONLINE', 'v' + (d.version || '?'), folder];
     badgeParts.push(reachOf(d).badge);
-    if (effReadOnly) badgeParts.push('READ-ONLY');
-    else badgeParts.push(d.confirmWrites ? 'ASKS BEFORE CHANGES' : 'CHANGES WITHOUT ASKING');
-    if (effDisableShell) badgeParts.push('SHELL OFF');
+    if (!effReadOnly) badgeParts.push(d.confirmWrites ? 'ASKS BEFORE CHANGES' : 'CHANGES WITHOUT ASKING');
+    badgeParts.push(commandsOf(d));
     if (d.protectSecrets === false) badgeParts.push('SECRETS UNGUARDED');
     if (d.skipJail) badgeParts.push('JAIL BYPASSED');
     const statusLine = document.getElementById('statusLine');
@@ -5877,6 +5898,10 @@ async function tick(){
 
     const displayedEndpoint = d.includeTokenInLink ? d.mcpUrl : d.mcpBaseUrl;
     document.getElementById('mcpUrl').value = displayedEndpoint || (d.tunnelMode === 'none' ? location.origin + '/mcp' : '(tunnel starting...)');
+    for (const [id, text] of Object.entries(restartEffects(d))) {
+      const node = document.getElementById(id + 'RestartText');
+      if (node && node.textContent !== text) node.textContent = text;
+    }
     const reach = document.getElementById('reachPill');
     if (reach && reach.textContent !== reachOf(d).text) {
       reach.textContent = reachOf(d).text;
@@ -6054,6 +6079,8 @@ async function tick(){
 
   } catch (e) {
     document.getElementById('statusLine').textContent = 'SERVER DISCONNECTED';
+    const reach = document.getElementById('reachPill');
+    if (reach) { reach.textContent = 'Not connected'; reach.className = 'pill'; }
   } finally {
     tickInFlight = false;
     if (tickQueued) {
