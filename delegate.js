@@ -15,7 +15,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
-const { reviewTask, logTask, checkReferences, hasSecretFiles } = require('./tasks');
+const { reviewTask, logTask, webPack, checkReferences, hasSecretFiles } = require('./tasks');
+const { KINDS, ORDER, chooseModel } = require('./routes');
 
 const IS_WIN = process.platform === 'win32';
 const WORK_DIR = '.delegate';
@@ -43,12 +44,16 @@ const HELP = `Usage:
   node quotabridge.js review ["focus"]       Let another subscription review your uncommitted changes
   node quotabridge.js log <file> ["question"]  Let another subscription explain a log file
   node quotabridge.js web "task"             Prepare a task for a web chat connected through QuotaBridge
-  node quotabridge.js collect <id>           Print the answer of an earlier task
+  node quotabridge.js web --with <path> "task"
+                                             Put the task and files into one text to paste into any web chat
+  node quotabridge.js collect <id>           Print the answer of an earlier task (--file - saves one first)
   node quotabridge.js install <claude|antigravity|codex|opencode>
                                              Add the "delegate" skill (Antigravity: a plugin with a panel)
 
 Options for run, review, and log:
   --to <${Object.keys(WORKERS).join('|')}|auto>   Who does it (default: auto)
+  --for <${KINDS.join('|')}>
+                     Kind of task. auto picks the plan and model by it (default: review, with --write: edit)
   --not <worker>     Leave a worker out of auto (repeatable)
   --write            Allow file edits (default: read-only)
   --file <path>      Read the task from a file ("-" reads standard input)
@@ -199,17 +204,16 @@ function poolState(buckets, group, now = Date.now()) {
   };
 }
 
-/** Order for `auto`: pools with quota to spare, then Codex, then the rest, Claude last. */
-const FIXED_SCORE = { codex: 1, opencode: 0.5, claude: -1 };
-function rankWorkers({ installed, buckets, exclude = [], now }) {
-  const scored = [];
-  for (const [name, w] of Object.entries(WORKERS)) {
-    if (!installed.includes(w.bin) || exclude.includes(name)) continue;
+/** Order for `auto`: the plans that suit this kind of task, and among equals the one with quota to spare. */
+const FIXED_SCORE = { codex: 1 };
+function rankWorkers({ installed, buckets, exclude = [], kind = 'review', now }) {
+  return ORDER[kind].flatMap(group => group.flatMap(name => {
+    const w = WORKERS[name];
+    if (!installed.includes(w.bin) || exclude.includes(name)) return [];
     const state = w.group ? poolState(buckets, w.group, now) : null;
-    if (state && state.left < MIN_REMAINING) continue;
-    scored.push({ name, score: state ? state.pace : FIXED_SCORE[name] ?? 0 });
-  }
-  return scored.sort((a, b) => b.score - a.score).map(s => s.name);
+    if (state && state.left < MIN_REMAINING) return [];
+    return [{ name, score: state ? state.pace : FIXED_SCORE[name] ?? 0 }];
+  }).sort((x, y) => y.score - x.score).map(x => x.name));
 }
 
 /** Why there is no percentage to show for this worker. */
@@ -232,10 +236,12 @@ async function getOverview(exclude = hostWorker()) {
       limits: state ? state.buckets.map(x => ({ window: x.window, left: x.remaining_fraction, resets: x.reset_time || null })) : []
     };
   });
-  return { workers, order: rankWorkers({ installed: installedBins(), buckets, exclude }) };
+  const installed = installedBins();
+  const orders = Object.fromEntries(KINDS.map(kind => [kind, rankWorkers({ installed, buckets, exclude, kind })]));
+  return { workers, orders };
 }
 
-function describeOverview({ workers, order }) {
+function describeOverview({ workers, orders }) {
   const lines = [];
   for (const w of workers) {
     lines.push(`${w.name.padEnd(11)} ${w.label}`);
@@ -244,7 +250,8 @@ function describeOverview({ workers, order }) {
       lines.push(`            ${Math.round(l.left * 100)}% of the ${l.window} limit left${l.resets ? `, resets ${new Date(l.resets).toLocaleString()}` : ''}`);
     }
   }
-  lines.push('', `auto would try: ${order.join(', then ') || 'nothing (no worker available)'}`);
+  const list = order => order.join(', then ') || 'nothing (no worker available)';
+  lines.push('', `auto for search and log: ${list(orders.search)}`, `auto for everything else: ${list(orders.review)}`);
   return lines.join('\n');
 }
 
@@ -349,18 +356,22 @@ function buildBrief(task, write) {
   ].join('\n');
 }
 
-async function pickModel(bin, name) {
+async function pickModel(bin, name, kind) {
   const { stdout } = await runProcess(bin, ['models'], { cwd: process.cwd(), timeoutMs: 45000 });
   const ids = stdout.split(/\r?\n/).map(l => l.split(/\s/)[0]).filter(id => /^[\w.-]+$/.test(id));
-  const wanted = name === 'gemini' ? [/^gemini-\d.*-medium$/, /^gemini-\d/] : [/^claude-sonnet.*-medium$/, /^(claude|gpt)-/];
-  for (const re of wanted) {
-    const hit = ids.find(id => re.test(id));
-    if (hit) return hit;
-  }
-  throw new Error(`"agy models" lists no model for ${name}`);
+  const model = chooseModel(name, kind, ids);
+  if (!model) throw new Error(`"agy models" lists no model for ${name}`);
+  return model;
 }
 
-/** Runs one worker. Resolves to { ok, text, error, model }. */
+/** Codex keeps the list of models your plan offers. Without it, Codex uses its own default. */
+function pickCodexModel(kind) {
+  const file = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json');
+  const models = readJsonFile(file)?.models;
+  if (!Array.isArray(models)) return '';
+  return chooseModel('codex', kind, models.filter(m => m?.visibility === 'list' && /^[\w.-]+$/.test(m.slug)).map(m => m.slug));
+}
+
 /**
  * OpenCode starts from "everything is allowed", and a project may ship its own opencode.json.
  * So the worker gets its own agent that may only do what is listed, and project settings are off.
@@ -382,18 +393,19 @@ function openCodeEnv(write, search) {
   };
 }
 
-async function pickGoModel(bin) {
+async function pickGoModel(bin, kind) {
   const version = await runProcess(bin, ['--version'], { cwd: os.homedir(), timeoutMs: 30000 });
   // Version 1 has other permission names and would ignore the rules above.
   if (!(Number(version.stdout.match(/(\d+)\.\d+/)?.[1]) >= 2)) throw new Error('OpenCode 2 or newer is needed. Run "opencode upgrade"');
   const { stdout } = await runProcess(bin, ['models'], { cwd: os.homedir(), timeoutMs: 45000, env: openCodeEnv(false) });
   // "free" and "contributor" models may use requests for training.
-  const ids = stdout.split(/\r?\n/).map(l => l.trim()).filter(id => /^opencode-go\/[\w.-]+$/.test(id) && !/free|contributor/.test(id));
-  const hit = [/deepseek-v[\d.]+-pro$/, /glm-[\d.]+$/, /./].map(re => ids.find(id => re.test(id))).find(Boolean);
-  if (!hit) throw new Error('No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
-  return hit;
+  const ids = stdout.split(/\r?\n/).map(l => l.trim().match(/^opencode-go\/([\w.-]+)$/)?.[1]).filter(id => id && !/free|contributor/.test(id));
+  const model = chooseModel('opencode', kind, ids);
+  if (!model) throw new Error('No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
+  return `opencode-go/${model}`;
 }
 
+const answerTokens = (text) => Math.ceil(text.length / 4);
 const jsonLines = (text) => text.split(/\r?\n/).map(parseJson).filter(Boolean);
 
 /** `used` is what the worker read and wrote; repeated reading from its cache is counted apart. */
@@ -402,7 +414,8 @@ const countTokens = (fresh, output, cached) => {
   return used > 0 ? { used, cached: cached || 0 } : null;
 };
 
-async function runWorker(name, task, { write, model, timeoutMs }) {
+/** Runs one worker. Resolves to { ok, text, error, model }. */
+async function runWorker(name, task, { write, model, timeoutMs, kind }) {
   const bin = findBin(WORKERS[name].bin);
   if (!bin) return { ok: false, text: '', error: `"${WORKERS[name].bin}" is not installed` };
   const opts = { cwd: task.dir, timeoutMs };
@@ -411,7 +424,7 @@ async function runWorker(name, task, { write, model, timeoutMs }) {
   let failed = '';
   let tokens = null;
   if (WORKERS[name].bin === 'agy') {
-    try { model = model || await pickModel(bin, name); } catch (e) { return { ok: false, text: '', error: e.message }; }
+    try { model = model || await pickModel(bin, name, kind); } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Long briefs do not fit on a Windows command line, so point at a file instead.
     // Without a person to ask, Antigravity refuses shell commands and can end with no answer.
     let prompt = `The project folder is ${task.dir}. Open files by their full path with your file viewing${write ? ' and editing' : ''} tools. Never use run_command: it is blocked in this run.\n${task.brief}`;
@@ -425,9 +438,12 @@ async function runWorker(name, task, { write, model, timeoutMs }) {
     tokens = countTokens(json?.usage?.input_tokens, json?.usage?.output_tokens, json?.usage?.cache_read_tokens);
     if (!json || json.status !== 'SUCCESS') failed = json?.error?.message || json?.error || json?.status || 'no readable answer';
   } else if (name === 'codex') {
+    // Only raised when the model is ours to choose; otherwise your own Codex settings count.
+    const deep = !model && kind === 'think';
+    model = model || pickCodexModel(kind);
     res = await runProcess(bin, [
       'exec', '--sandbox', write ? 'workspace-write' : 'read-only', '--skip-git-repo-check', '--color', 'never', '--json',
-      ...(model ? ['--model', model] : []), '--output-last-message', `${task.rel}/codex.md`, '-'
+      ...(model ? ['--model', model] : []), ...(deep ? ['-c', 'model_reasoning_effort=high'] : []), '--output-last-message', `${task.rel}/codex.md`, '-'
     ], { ...opts, input: task.brief });
     try { text = fs.readFileSync(path.join(task.dir, task.rel, 'codex.md'), 'utf8'); } catch {}
     const events = jsonLines(res.stdout);
@@ -436,7 +452,7 @@ async function runWorker(name, task, { write, model, timeoutMs }) {
     const problem = events.findLast(e => e.type === 'turn.failed' || e.type === 'error');
     if (res.code !== 0 && problem) failed = String(problem.error?.message || problem.message || 'failed').slice(0, 400);
   } else if (name === 'opencode') {
-    try { model = !model ? await pickGoModel(bin) : model.includes('/') ? model : `opencode-go/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
+    try { model = !model ? await pickGoModel(bin, kind) : model.includes('/') ? model : `opencode-go/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Started without the shared background service, which would not see these settings.
     res = await runProcess(bin, ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'quotabridge', '--model', model],
       { ...opts, input: task.brief, env: openCodeEnv(write, !hasSecretFiles(task.dir)) });
@@ -518,9 +534,10 @@ function describeChecks({ tokens, references }) {
 
 async function runTask(opts) {
   const { text, dir, write } = opts;
+  opts.kind ||= write ? 'edit' : 'review';
   const task = opts.id ? taskAt(dir, opts.id) : createTask(dir, text, {}, opts.attachment);
   opts.text = readTask(dir, task.id, true).task;
-  saveStatus(task, { state: 'running', pid: process.pid, write });
+  saveStatus(task, { state: 'running', pid: process.pid, write, kind: opts.kind });
   try {
     return await runWorkers(task, opts);
   } catch (e) {
@@ -536,7 +553,7 @@ async function runWorkers(task, opts) {
   const before = treeState(dir);
   if (write && !before) console.error('Warning: this folder is not a Git repository, so changes cannot be listed or undone with Git.');
   const candidates = opts.to !== 'auto' ? [opts.to] : rankWorkers({
-    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker()]
+    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker()], kind: opts.kind
   });
   if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
@@ -553,7 +570,7 @@ async function runWorkers(task, opts) {
     if (res.ok) {
       const warning = changed && !write ? 'Files changed during a read-only task' : '';
       const checks = {
-        tokens: res.tokens && { ...res.tokens, answer: Math.ceil(res.text.length / 4) },
+        tokens: res.tokens && { ...res.tokens, answer: answerTokens(res.text) },
         references: checkReferences(dir, res.text)
       };
       fs.writeFileSync(task.resultFile, res.text);
@@ -588,6 +605,24 @@ function prepareWeb(dir, text) {
 Use the QuotaBridge connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Write your full answer to ${task.rel}/result.md with write_file, then reply "done".
 
 When it says done: node quotabridge.js collect ${task.id}`);
+}
+
+/** One text with the task and its files, for a web chat that cannot read this computer. */
+function preparePaste(dir, input) {
+  const pack = webPack(dir, input);
+  const task = createTask(dir, input.text.replaceAll('{{TASK_DIR}}/', ''), { state: 'web', pid: 0, write: false, worker: 'web' });
+  const file = path.join(dir, task.rel, 'for-web-chat.md');
+  fs.writeFileSync(file, pack.content);
+  return { ...task, file, content: pack.content, files: pack.files, tokens: answerTokens(pack.content) };
+}
+
+/** Keeps an answer that a person copied from a web chat. */
+function saveAnswer(dir, id, text) {
+  const task = taskAt(dir, id);
+  if (readTask(dir, id).worker !== 'web') throw new Error(`Task ${id} was not prepared for pasting`);
+  if (!text.trim()) throw new Error('The answer is empty');
+  fs.writeFileSync(task.resultFile, text);
+  saveStatus(task, { state: 'done', references: checkReferences(dir, text) });
 }
 
 function collect(dir, id) {
@@ -630,12 +665,12 @@ function installAntigravityPlugin() {
     throw new Error(`${dir} already exists and is not ours. Nothing was changed`);
   }
   fs.cpSync(source, dir, { recursive: true });
-  for (const name of ['delegate.js', 'tasks.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+  for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
   return dir;
 }
 
 function parseArgs(argv) {
-  const opts = { to: 'auto', not: [], write: false, dir: process.cwd(), model: '', timeoutMs: 15 * 60000, file: '' };
+  const opts = { to: 'auto', not: [], write: false, dir: process.cwd(), model: '', timeoutMs: 15 * 60000, file: '', kind: '', with: [] };
   const words = [];
   const isWorker = (v) => Object.hasOwn(WORKERS, v);
   for (let i = 0; i < argv.length; i++) {
@@ -647,6 +682,8 @@ function parseArgs(argv) {
     if (arg === '--write') opts.write = true;
     else if (arg === '--to') opts.to = value();
     else if (arg === '--not') opts.not.push(value());
+    else if (arg === '--for') opts.kind = value();
+    else if (arg === '--with') opts.with.push(value());
     else if (arg === '--file') opts.file = value();
     else if (arg === '--dir') opts.dir = path.resolve(value());
     else if (arg === '--model') opts.model = value();
@@ -657,6 +694,7 @@ function parseArgs(argv) {
   }
   if (opts.to !== 'auto' && !isWorker(opts.to)) throw new UsageError(`Unknown worker "${opts.to}"`);
   for (const n of opts.not) if (!isWorker(n)) throw new UsageError(`Unknown worker "${n}"`);
+  if (opts.kind && !KINDS.includes(opts.kind)) throw new UsageError(`--for must be one of: ${KINDS.join(', ')}`);
   if (opts.model && !/^[\w][\w.\-/:]*$/.test(opts.model)) throw new UsageError('Invalid model id');
   if (opts.model && opts.to === 'auto') throw new UsageError('--model needs --to');
   if (!(opts.timeoutMs > 0 && opts.timeoutMs <= 120 * 60000)) throw new UsageError('--timeout must be between 0 and 120 minutes');
@@ -669,7 +707,11 @@ async function main(argv) {
   if (!command || command === 'help' || command === '--help') { console.log(HELP); return 0; }
   const { opts, words } = parseArgs(rest);
   if (command === 'quota') { console.log(describeOverview(await getOverview())); return 0; }
-  if (command === 'collect') { collect(opts.dir, words[0]); return 0; }
+  if (command === 'collect') {
+    if (opts.file) saveAnswer(opts.dir, words[0], fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8'));
+    collect(opts.dir, words[0]);
+    return 0;
+  }
   if (command === 'install') { install(words[0]); return 0; }
   if (!['run', 'web', 'review', 'log'].includes(command)) throw new UsageError(`Unknown command "${command}"`);
   // A worker that has the same skill must not pass the task on again.
@@ -678,10 +720,19 @@ async function main(argv) {
     if (opts.write || opts.file || opts.id) throw new UsageError(`"${command}" does not take --write or --file`);
     if (command === 'log' && !words[0]) throw new UsageError('log needs a file');
     const made = command === 'review' ? reviewTask(opts.dir, words.join(' ')) : logTask(path.resolve(words[0]), words.slice(1).join(' '));
-    return runTask({ ...opts, ...made });
+    return runTask({ ...opts, ...made, kind: command });
   }
   opts.text = opts.id ? readTask(opts.dir, opts.id, true).task : opts.file ? fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8') : words.join(' ');
   if (!opts.text.trim()) throw new UsageError('The task is empty');
+  if (command === 'web' && opts.with.length) {
+    const task = preparePaste(opts.dir, { text: opts.text, files: opts.with });
+    console.log(`Task ${task.id} is ready: ${task.files.length} files, about ${task.tokens.toLocaleString('en')} tokens.
+
+1. Open the web chat, for example https://gemini.google.com, and paste or upload this file:
+   ${task.file}
+2. Copy the answer into a text file, then: node quotabridge.js collect ${task.id} --file answer.txt`);
+    return 0;
+  }
   if (command === 'web') { prepareWeb(opts.dir, opts.text); return 0; }
   return runTask(opts);
 }
@@ -695,5 +746,5 @@ function start(argv) {
 
 module.exports = {
   WORKERS, start, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, preparePaste, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

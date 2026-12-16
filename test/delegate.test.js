@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawn, spawnSync, execFileSync } = require('child_process');
+const { chooseModel } = require('../routes');
 const { rankWorkers, parseArgs, goBuckets, openCodeEnv } = require('../delegate');
 const { checkReferences, redact, isSecretFile, hasSecretFiles } = require('../tasks');
 
@@ -66,6 +67,57 @@ test('auto prefers quota that would expire, and skips empty pools', () => {
   assert.deepEqual(rank([pool('gemini-weekly', 0.5, 1), pool('3p-weekly', 0.5, 6)]), ['gemini', 'codex', 'agy-claude', 'claude']);
   assert.deepEqual(rank([pool('gemini-weekly', 0.01, 1), pool('3p-weekly', 0.5, 6)], { exclude: ['claude'] }), ['codex', 'agy-claude']);
   assert.deepEqual(rank(null), ['codex', 'gemini', 'agy-claude', 'claude']);
+});
+
+test('quick work goes to the quick plan, demanding work to strong ones', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const pool = (id, left) => ({ id, window: 'weekly', remaining_fraction: left, reset_time: new Date(now + 3 * DAY).toISOString() });
+  const rank = (kind, go) => rankWorkers({ installed: ['agy', 'codex', 'opencode', 'claude'], now, kind, buckets: [pool('gemini-weekly', 0.2), pool('3p-weekly', 0.9), pool('go-weekly', go)] });
+  assert.deepEqual(rank('search', 0.3), ['opencode', 'agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('search', 0.01), ['agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('edit', 1), ['agy-claude', 'codex', 'gemini', 'opencode', 'claude'], 'spare quota never puts a weaker plan first');
+});
+
+test('the model fits the kind of task, also when newer versions appear', () => {
+  const go = ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-fast', 'glm-5.3', 'glm-5.4', 'kimi-k3', 'kimi-k3.1-pro', 'qwen4-max'];
+  assert.deepEqual(['search', 'review', 'edit', 'design'].map(k => chooseModel('opencode', k, go)), ['deepseek-v4.1-flash', 'kimi-k3.1-pro', 'glm-5.3', 'qwen4-max']);
+  assert.equal(chooseModel('opencode', 'search', ['deepseek-v5-flash']), 'deepseek-v5-flash');
+  assert.equal(chooseModel('opencode', 'edit', ['something-new']), 'something-new');
+  assert.equal(chooseModel('codex', 'think', ['gpt-7-astra', 'gpt-6.2-sol']), 'gpt-7-astra');
+  assert.equal(chooseModel('codex', 'think', ['gpt-7-luna']), '', 'Codex then uses its own default');
+});
+
+test('Codex gets a model its plan lists, and your own choice wins', (t) => {
+  const { home, run } = setup(t, 'answer(args.join(" "));');
+  assert.doesNotMatch(run(['run', '--to', 'codex', 'x']).stdout, /--model/);
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.writeFileSync(path.join(home, '.codex', 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6.9-sol', visibility: 'hide' }, { slug: 'gpt-6.3-astra', visibility: 'list' }, { slug: 'gpt-6.2-sol', visibility: 'list' }] }));
+  assert.match(run(['run', '--to', 'codex', 'x']).stdout, /--model gpt-6\.2-sol --output/);
+  assert.match(run(['run', '--to', 'codex', '--for', 'think', 'x']).stdout, /--model gpt-6\.3-astra -c model_reasoning_effort=high/);
+  assert.match(run(['run', '--to', 'codex', '--for', 'think', '--model', 'mine', 'x']).stdout, /--model mine --output/);
+  assert.match(run(['run', '--for', 'fun', 'x']).stderr, /--for must be one of/);
+});
+
+test('a task for pasting holds the files, but no secrets and nothing from outside', (t) => {
+  const { root, dir, run } = setup(t);
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\n// ````\nkey = "ghp_abcdefghijklmnopqrstuvwxyz0123"\n');
+  fs.writeFileSync(path.join(dir, 'src', '.env'), 'PASSWORD=hunter2');
+  fs.writeFileSync(path.join(dir, 'src', 'logo.png'), Buffer.from([1, 0, 2]));
+  fs.writeFileSync(path.join(root, 'outside.txt'), 'outside');
+  const res = run(['web', '--with', 'src', 'Explain it']);
+  assert.equal(res.status, 0, res.stderr);
+  const id = res.stdout.match(/Task (\S+) is ready: 1 files/)[1];
+  const text = fs.readFileSync(path.join(dir, '.delegate', id, 'for-web-chat.md'), 'utf8');
+  assert.match(text, /# Task\nExplain it[\s\S]*## src\/a\.js\n`{5}\n1: one\n2: \/\/ ````\n3: key = "\[removed key\]"/);
+  assert.doesNotMatch(text, /hunter2|logo\.png/);
+  assert.match(run(['web', '--with', 'src/.env', 'x']).stderr, /may hold credentials/);
+  assert.match(run(['web', '--with', '../outside.txt', 'x']).stderr, /Outside the project/);
+  assert.match(run(['web', '--with', 'src/logo.png', 'x']).stderr, /no text/);
+  fs.writeFileSync(path.join(dir, 'big.txt'), 'x'.repeat(1024 * 1024 + 1));
+  assert.match(run(['web', '--with', 'big.txt', 'x']).stderr, /larger than 1 MB/);
+  assert.match(run(['collect', id]).stderr, /No answer yet/);
+  assert.match(run(['collect', id, '--file', '-'], { input: 'See src/a.js:2' }).stdout, /See src\/a\.js:2/);
 });
 
 test('arguments are validated', () => {
@@ -242,7 +294,7 @@ test('the plugin offers its tools and panel, and rejects unknown requests', asyn
   const uri = tool('quotabridge_panel')._meta.ui.resourceUri;
   const [page] = (await request('resources/read', { uri })).result.contents;
   assert.equal(page.mimeType, 'text/html;profile=mcp-app');
-  assert.doesNotMatch(page.text, /innerHTML|https?:/, 'self-contained, and answers are never treated as HTML');
+  assert.doesNotMatch(page.text.replace("'https://gemini.google.com/app'", ''), /innerHTML|https?:/, 'self-contained, and answers are never treated as HTML');
   assert.ok((await request('resources/read', { uri: 'ui://quotabridge/../server.js' })).error);
 });
 
@@ -254,6 +306,24 @@ test('the plugin runs a task in the open project and returns the answer', async 
   const state = (await call('panel_state')).structuredContent;
   assert.equal(state.tasks.length, 1);
   assert.deepEqual([state.tasks[0].state, state.tasks[0].worker, state.tasks[0].write], ['done', 'codex', false]);
+});
+
+test('the plugin prepares a task for Gemini web and takes the pasted answer', async (t) => {
+  const project = setup(t);
+  const { call } = await connect(project);
+  fs.writeFileSync(path.join(project.dir, 'a.txt'), 'one\ntwo\n');
+  const made = await call('delegate_web', { task: 'Count the lines', files: ['a.txt'] });
+  assert.match(made.content[0].text, /waits for the user/);
+  const { id } = made.structuredContent.task;
+  assert.match((await call('panel_web_text', { id })).structuredContent.text, /Count the lines[^]*1: one\n2: two/);
+  assert.match((await call('delegate_result', { id })).content[0].text, /waits for the user/);
+  assert.ok((await call('panel_web_answer', { id, answer: ' ' })).isError);
+  await call('panel_web_answer', { id, answer: 'Two lines, see a.txt:2' });
+  assert.match((await call('delegate_result', { id })).content[0].text, /answered in a web chat[^]*Two lines[^]*All 1 file/);
+  const review = await call('panel_web', { source: 'review' });
+  assert.match((await call('panel_web_text', { id: review.structuredContent.task.id })).structuredContent.text, /Read changes\.diff[^]*\+two[^]*## a\.txt/);
+  assert.match((await call('delegate_web', { task: 'x', files: [] })).content[0].text, /at least one file/);
+  assert.match((await call('delegate_task', { task: 'x', kind: 'toString' })).content[0].text, /"kind" must be/);
 });
 
 test('the plugin reports edits and failures', async (t) => {

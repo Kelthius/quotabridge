@@ -51,8 +51,7 @@
   .gap { margin-top: 10px; }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 10px; }
   .row > .grow { flex: 1 1 200px; }
-  fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 14px; flex-wrap: wrap; }
-  fieldset label { display: flex; gap: 6px; align-items: center; min-height: 34px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 
   ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   li { border-bottom: 1px solid var(--line); }
@@ -81,7 +80,6 @@
   <section>
     <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
     <div id="plans" class="plans"><p class="note">Reading quota…</p></div>
-    <p id="order" class="note"></p>
   </section>
 
   <section>
@@ -89,22 +87,23 @@
       <div class="head"><h2>New task</h2></div>
       <label class="field" for="kind">What to do</label>
       <select id="kind">
-        <option value="task">My own task</option>
+        <option value="search">Find or summarize something</option>
         <option value="review">Review my uncommitted changes</option>
         <option value="log">Explain a log file</option>
+        <option value="think">Think through a hard question</option>
+        <option value="edit">Change code</option>
+        <option value="design">Design a page or interface</option>
       </select>
       <div id="logRow" class="gap" hidden><label class="field" for="log">Log file inside the project</label><input type="text" id="log" spellcheck="false" placeholder="logs/build.log"></div>
       <label class="field gap" for="task" id="taskLabel">Task</label>
       <textarea id="task"></textarea>
       <p class="note" id="hint"></p>
+      <div id="filesRow" class="gap" hidden><label class="field" for="files">Files or folders to include, separated by commas</label><input type="text" id="files" spellcheck="false" placeholder="src/cart.js, docs"></div>
       <div class="row">
         <div class="grow"><label class="field" for="worker">Plan</label><select id="worker"></select></div>
-        <fieldset id="modes">
-          <label><input type="radio" name="mode" value="read" checked> Read only</label>
-          <label><input type="radio" name="mode" value="edit"> Can edit files</label>
-        </fieldset>
         <button type="submit" class="primary" id="startButton">Start task</button>
       </div>
+      <p id="planNote" class="note"></p>
       <p id="formNote" class="note" role="status"></p>
     </form>
   </section>
@@ -120,10 +119,10 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', claude: 'Claude Code' };
+const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', claude: 'Claude Code', web: 'Gemini web' };
 const STATES = {
   running: ['Working…', ''], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
-  cancelled: ['Stopped', 'warn'], web: ['Waiting for web chat', 'warn']
+  cancelled: ['Stopped', 'warn'], web: ['Waiting for your copy and paste', 'warn']
 };
 
 // --- Messages to and from the host (MCP Apps) --------------------------------
@@ -173,7 +172,9 @@ function showProblem(text) { $('problem').textContent = text || ''; $('problem')
 const percent = n => `${Math.round(n * 100)}%`;
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
-function drawQuota({ workers, order }) {
+let orders = {};
+function drawQuota({ workers, orders: byKind }) {
+  orders = byKind;
   $('plans').replaceChildren(...workers.map(w => {
     const card = el('div', { className: 'plan' }, el('b', { textContent: PLAN_NAMES[w.name] || w.name }));
     if (w.note) card.append(el('span', { className: 'note', textContent: `${w.note}.` }));
@@ -186,11 +187,12 @@ function drawQuota({ workers, order }) {
     }
     return card;
   }));
-  $('order').textContent = order.length ? `Automatic tries: ${order.map(n => PLAN_NAMES[n]).join(', then ')}.` : 'No plan is available for automatic choice.';
   const chosen = $('worker').value || 'auto';
   $('worker').replaceChildren(el('option', { value: 'auto', textContent: 'Automatic' }),
-    ...workers.map(w => el('option', { value: w.name, textContent: PLAN_NAMES[w.name] || w.name, disabled: !w.installed })));
+    ...workers.map(w => el('option', { value: w.name, textContent: PLAN_NAMES[w.name] || w.name, disabled: !w.installed })),
+    el('option', { value: 'web', textContent: 'Gemini web (you copy and paste)' }));
   $('worker').value = chosen;
+  showKind();
 }
 
 let folder = '';
@@ -225,7 +227,7 @@ function drawState(state) {
 
 function drawTask(t) {
   const [label, tone] = STATES[t.state] || [t.state, ''];
-  const meta = [PLAN_NAMES[t.worker] || t.worker, t.write === null ? '' : t.write ? 'can edit files' : 'read only', t.seconds ? `${t.seconds} s` : '', when(t.started)];
+  const meta = [PLAN_NAMES[t.worker] || t.worker, t.model.replace(/^opencode-go\//, ''), t.write === null ? '' : t.write ? 'can edit files' : 'read only', t.seconds ? `${t.seconds} s` : '', when(t.started)];
   const button = el('button', { type: 'button', className: 'task', ariaExpanded: String(open.has(t.id)), onclick: () => toggle(t.id) },
     el('span', { className: 'title', textContent: t.task }), el('span', { className: tone, textContent: label }),
     el('span', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }));
@@ -238,6 +240,7 @@ function drawTask(t) {
 function drawDetail(t, full) {
   const box = el('div', { className: 'detail' });
   const part = (title, text, tone = '') => box.append(el('h3', { textContent: title, className: tone }), el('pre', { textContent: text, tabIndex: 0 }));
+  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); return box; }
   if (!full) { box.append(el('p', { className: 'note', textContent: 'Loading…' })); return box; }
   if (full.result) part('Answer', full.result.trim());
   if (full.references?.bad.length) part(`File references that do not exist (${full.references.bad.length} of ${full.references.checked})`, full.references.bad.join('\n'), 'bad');
@@ -256,6 +259,59 @@ function drawDetail(t, full) {
     box.append(el('p', {}, stop));
   }
   return box;
+}
+
+// --- Gemini web: the person copies the text there and the answer back --------
+
+const GEMINI_URL = 'https://gemini.google.com/app';
+const drafts = new Map(); // task id -> answer typed so far, kept across redraws
+const packs = new Map(); // task id -> text to copy, loaded early because copying must follow the click directly
+
+function copyText(text) {
+  const area = el('textarea', { value: text });
+  area.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  area.remove();
+  if (ok) return Promise.resolve();
+  return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
+}
+
+function drawWeb(t) {
+  const note = el('p', { className: 'note', role: 'status' });
+  const copy = el('button', { type: 'button', className: 'primary', textContent: 'Copy task', disabled: !packs.has(t.id) });
+  copy.onclick = () => copyText(packs.get(t.id).text).then(
+    () => { note.textContent = 'Copied. Paste it into Gemini.'; },
+    () => { note.textContent = `Copying is blocked here. Upload this file to Gemini instead: ${packs.get(t.id).file}`; });
+  const size = () => { note.textContent = `About ${Math.ceil(packs.get(t.id).text.length / 4).toLocaleString()} tokens. If it is too long to paste, upload this file: ${packs.get(t.id).file}`; };
+  if (packs.has(t.id)) size();
+  else run(async () => { packs.set(t.id, await call('panel_web_text', { folder, id: t.id })); copy.disabled = false; size(); });
+  const visit = el('button', { type: 'button', textContent: 'Open Gemini', onclick: () => {
+    note.textContent = `If your browser does not open, go to ${GEMINI_URL}`;
+    request('ui/open-link', { url: GEMINI_URL }).catch(() => {}); // the address above is the way out
+  } });
+  const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(t.id) || '', oninput: () => drafts.set(t.id, answer.value) });
+  answer.dataset.focus = answer.id;
+  const save = el('button', { type: 'button', textContent: 'Save answer', onclick: () => {
+    if (!answer.value.trim()) { note.textContent = 'Paste the answer first.'; answer.focus(); return; }
+    run(async () => {
+      save.disabled = true;
+      try {
+        const { task } = await call('panel_web_answer', { folder, id: t.id, answer: answer.value });
+        drafts.delete(t.id); packs.delete(t.id); open.set(t.id, task); showProblem('');
+        await poll();
+      } finally { save.disabled = false; }
+    });
+  } });
+  copy.dataset.focus = `copy-${t.id}`; visit.dataset.focus = `open-${t.id}`; save.dataset.focus = `save-${t.id}`;
+  return [
+    el('div', { className: 'actions' }, copy, visit), note,
+    el('p', { className: 'note', textContent: 'Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.' }),
+    el('label', { className: 'field gap', htmlFor: answer.id, textContent: "Gemini's answer" }), answer,
+    el('div', { className: 'actions' }, save)
+  ];
 }
 
 // --- Actions -----------------------------------------------------------------
@@ -286,6 +342,7 @@ async function poll(target = folder) {
       const full = open.get(t.id);
       if (full && (full.state !== t.state || full.error !== t.error)) { folder = state.folder; await loadDetail(t.id); }
     }
+    if (!last && state.tasks[0]?.state === 'web' && state.tasks[0].worker === 'web') open.set(state.tasks[0].id, null);
     last = state;
     drawState(state);
   } finally { polling = false; }
@@ -308,43 +365,57 @@ $('useOther').onclick = () => run(async () => {
 });
 $('refresh').onclick = () => run(() => loadQuota(true));
 const KINDS = {
-  task: { label: 'Task', hint: 'The worker does not see your chat. Name the files and the answer you want.', example: 'Review src/login.js for bugs. List path:line and the problem.' },
+  search: { label: 'Task', hint: 'The worker does not see your chat, so name the files and the answer you want.', example: 'Find every place that reads the config file. List path:line.' },
+  think: { label: 'Question', hint: 'The worker does not see your chat.', example: 'Why can two orders get the same number? Propose a fix, do not change files.' },
   review: { label: 'Focus (optional)', hint: 'Sends your Git changes since the last commit, including new files.', example: 'Error handling in the upload' },
-  log: { label: 'Question (optional)', hint: 'Returns the first real error, its cause, and the fix.', example: 'Why does it only fail on Windows?' }
+  log: { label: 'Question (optional)', hint: 'Returns the first real error, its cause, and the fix.', example: 'Why does it only fail on Windows?' },
+  edit: { label: 'Task', hint: 'The worker may change files in this project. Name the files and what must stay the same.', example: 'Add tests for src/date.js. Change only the test folder.', edits: true },
+  design: { label: 'Task', hint: 'The worker may change files in this project. Describe the page and who uses it.', example: 'Make the checkout page in web/checkout.html easier to read on a phone.', edits: true }
 };
 const kind = () => $('kind').value;
-const mode = () => kind() === 'task' ? document.querySelector('input[name=mode]:checked').value : 'read';
+const viaWeb = () => $('worker').value === 'web';
+const ready = () => kind() === 'review' || kind() === 'log'; // these bring their own files
 function showKind() {
   const k = KINDS[kind()];
+  const web = [...$('worker').options].find(o => o.value === 'web');
+  if (web) web.disabled = !!k.edits; // a web chat cannot change files here
+  if (k.edits && viaWeb()) $('worker').value = 'auto';
   $('taskLabel').textContent = k.label;
   $('hint').textContent = k.hint;
   $('task').placeholder = k.example;
   $('logRow').hidden = kind() !== 'log';
-  $('modes').hidden = kind() !== 'task'; // the ready-made tasks never edit files
-  labelStart();
+  $('filesRow').hidden = !viaWeb() || ready();
+  const order = orders[kind()];
+  $('planNote').textContent = viaWeb() ? 'Uses the limits of the Gemini app, not those of Antigravity. Nothing is sent until you paste it.'
+    : $('worker').value === 'auto' && order ? (order.length ? `Automatic tries: ${order.map(n => PLAN_NAMES[n]).join(', then ')}.` : 'No plan is available for automatic choice.') : '';
+  $('startButton').textContent = viaWeb() ? 'Prepare task' : k.edits ? 'Start and allow edits' : 'Start task';
 }
 $('kind').onchange = showKind;
-const labelStart = () => { $('startButton').textContent = mode() === 'edit' ? 'Start and allow edits' : 'Start task'; };
-document.querySelectorAll('input[name=mode]').forEach(i => { i.onchange = labelStart; });
+$('worker').onchange = showKind;
 $('form').onsubmit = e => {
   e.preventDefault();
   const task = $('task').value.trim();
-  if (kind() === 'log' && !$('log').value.trim()) { $('formNote').textContent = 'Enter the log file first.'; $('log').focus(); return; }
-  if (!task && kind() === 'task') { $('formNote').textContent = 'Write the task first.'; $('task').focus(); return; }
+  const files = $('files').value.split(',').map(f => f.trim()).filter(Boolean);
+  const missing = (id, text) => { $('formNote').textContent = text; $(id).focus(); };
+  if (kind() === 'log' && !$('log').value.trim()) return missing('log', 'Enter the log file first.');
+  if (!task && !ready()) return missing('task', 'Write the task first.');
+  if (viaWeb() && !ready() && !files.length) return missing('files', 'Enter at least one file or folder.');
   run(async () => {
+    const web = viaWeb();
+    const log = $('log').value.trim();
     $('startButton').disabled = true;
-    $('formNote').textContent = 'Starting…';
+    $('formNote').textContent = web ? 'Preparing…' : 'Starting…';
     try {
-      const [tool, input] = {
-        task: [mode() === 'edit' ? 'delegate_edit' : 'delegate_task', { task }],
-        review: ['delegate_review', { focus: task }],
-        log: ['delegate_log', { log: $('log').value.trim(), question: task }]
-      }[kind()];
-      const started = await call(tool, { folder, ...input, worker: $('worker').value || 'auto', wait_seconds: 0 });
+      const [tool, input] = kind() === 'review' ? ['delegate_review', { focus: task }]
+        : kind() === 'log' ? ['delegate_log', { log, question: task }]
+        : [KINDS[kind()].edits ? 'delegate_edit' : 'delegate_task', { task, kind: kind() }];
+      const started = web
+        ? await call('panel_web', { folder, source: ready() ? kind() : 'task', task, files, log })
+        : await call(tool, { folder, ...input, worker: $('worker').value || 'auto', wait_seconds: 0 });
       $('task').value = '';
-      document.querySelector('input[name=mode][value=read]').checked = true; // edits are allowed per task
-      labelStart();
-      $('formNote').textContent = 'Started. You can close this panel; the answer is kept in the list.';
+      if (KINDS[kind()].edits) $('kind').value = 'search'; // edits are allowed per task
+      showKind();
+      $('formNote').textContent = web ? 'Ready. Copy it from the list below.' : 'Started. You can close this panel; the answer is kept in the list.';
       open.set(started.task.id, started.task);
       showProblem('');
       await poll();

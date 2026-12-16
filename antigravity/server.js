@@ -17,6 +17,8 @@ const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname :
 const core = require(path.join(APP_DIR, 'delegate.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
 
+const { KINDS } = require(path.join(APP_DIR, 'routes.js'));
+
 const VERSION = require('./plugin.json').version;
 const PANEL_URI = 'ui://quotabridge/panel.html';
 const PANEL_MIME = 'text/html;profile=mcp-app';
@@ -51,13 +53,18 @@ function projectFolder(input) {
 
 // --- Tasks -------------------------------------------------------------------
 
+function checkTask(task) {
+  if (typeof task !== 'string' || !task.trim()) throw new InputError('"task" is empty');
+  if (task.length > MAX_TASK_CHARS) throw new InputError(`"task" is longer than ${MAX_TASK_CHARS} characters`);
+}
+
 /** `make` turns the checked folder into { text, attachment } for the ready-made tasks. */
-function startTask({ folder, task, worker }, write, make) {
+function startTask({ folder, task, worker, kind }, write, make) {
   // A worker that has this plugin as well must not pass its task on.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
   const dir = projectFolder(folder);
-  if (!make && (typeof task !== 'string' || !task.trim())) throw new InputError('"task" is empty');
-  if (!make && task.length > MAX_TASK_CHARS) throw new InputError(`"task" is longer than ${MAX_TASK_CHARS} characters`);
+  if (!make) checkTask(task);
+  if (kind !== undefined && !KINDS.includes(kind)) throw new InputError(`"kind" must be one of: ${KINDS.join(', ')}`);
   if (worker !== undefined && worker !== 'auto' && !WORKER_NAMES.includes(worker)) {
     throw new InputError(`"worker" must be one of: auto, ${WORKER_NAMES.join(', ')}`);
   }
@@ -66,6 +73,7 @@ function startTask({ folder, task, worker }, write, make) {
   const args = [path.join(APP_DIR, 'quotabridge.js'), 'run', '--dir', dir, '--id', record.id, '--to', worker || 'auto'];
   // No worker named: the request came from a chat that most likely runs on Gemini already.
   if (!worker) args.push('--not', 'gemini');
+  if (kind) args.push('--for', kind);
   if (write) args.push('--write');
   const child = spawn(process.execPath, args, { cwd: dir, stdio: 'ignore', windowsHide: true });
   children.set(record.id, child);
@@ -105,7 +113,8 @@ async function waitForTask(dir, id, seconds) {
 function describeTask(t) {
   const who = `${t.worker || 'no worker yet'}${t.model ? ` (${t.model})` : ''}`;
   if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
-  const parts = [`Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
+  if (t.state === 'web') return `Task ${t.id} waits for the user. They copy it into Gemini web and paste the answer back in the QuotaBridge panel. Ask them to tell you when it is done, then call delegate_result with this id.`;
+  const parts = [t.worker === 'web' ? `Task ${t.id}: answered in a web chat.` : `Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
   if (t.result) parts.push(t.result.trim());
   parts.push(...core.describeChecks(t));
   if (t.error) parts.push(`Note: ${t.error}`);
@@ -156,6 +165,8 @@ const taskInput = {
   required: ['task'],
   additionalProperties: false
 };
+const kindInput = (kinds, text) => ({ type: 'string', enum: kinds, description: `The kind of task decides which plan and model do it. ${text}` });
+const withKind = (kind) => ({ ...taskInput, properties: { ...taskInput.properties, kind } });
 const appOnly = { ui: { visibility: ['app'] } };
 
 /** Only files inside the project: a chat must not be able to send any other file to a worker. */
@@ -168,10 +179,30 @@ function logFile(dir, input) {
   return file;
 }
 
-const delegate = (write, make) => async (args) => {
-  const { dir, id } = startTask(args, write, make && (folder => make(folder, args)));
+const delegate = (write, make, kind) => async (args) => {
+  const { dir, id } = startTask(kind ? { ...args, kind } : args, write, make && (folder => make(folder, args)));
   return taskAnswer(dir, await waitForTask(dir, id, args.wait_seconds ?? 45));
 };
+
+/** Prepares a task for a person to copy. Nothing is sent from here. */
+async function prepareWebTask({ folder, task, files, source, log }) {
+  if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
+  const dir = projectFolder(folder);
+  let input;
+  if (source === 'review') input = reviewTask(dir, String(task || ''));
+  else if (source === 'log') input = { ...logTask(logFile(dir, log), String(task || '')), files: [] };
+  else {
+    checkTask(task);
+    if (!Array.isArray(files) || !files.length || !files.every(f => typeof f === 'string' && f.trim())) throw new InputError('"files" needs at least one file or folder');
+    input = { text: task, files };
+  }
+  const made = core.preparePaste(dir, input);
+  const t = core.readTask(dir, made.id, true);
+  return {
+    content: [{ type: 'text', text: `Prepared ${made.files.length} files, about ${made.tokens} tokens. ${describeTask(t)}` }],
+    structuredContent: { folder: dir, task: t }
+  };
+}
 
 const TOOLS = [
   {
@@ -195,7 +226,7 @@ const TOOLS = [
     name: 'delegate_task',
     title: 'Delegate a read-only task',
     description: 'Hands a read-only task (search, summary, review) to another AI plan on this computer and returns its answer. The worker is not allowed to change files.',
-    inputSchema: taskInput,
+    inputSchema: withKind(kindInput(['search', 'review', 'think'], '"search": find, list, or summarize (quick model). "review": look for bugs (strong model, default). "think": hard analysis or a plan (strongest model).')),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: delegate(false)
   },
@@ -203,7 +234,7 @@ const TOOLS = [
     name: 'delegate_edit',
     title: 'Delegate a task that edits files',
     description: 'Hands a task to another AI plan on this computer and ALLOWS IT TO CHANGE FILES in the project. Use only when the user asked for changes.',
-    inputSchema: taskInput,
+    inputSchema: withKind(kindInput(['edit', 'design'], '"edit": code (default). "design": how a page or interface looks.')),
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     run: delegate(true)
   },
@@ -217,7 +248,7 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    run: delegate(false, (dir, { focus }) => reviewTask(dir, String(focus || '')))
+    run: delegate(false, (dir, { focus }) => reviewTask(dir, String(focus || '')), 'review')
   },
   {
     name: 'delegate_log',
@@ -230,7 +261,25 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    run: delegate(false, (dir, { log, question }) => logTask(logFile(dir, log), String(question || '')))
+    run: delegate(false, (dir, { log, question }) => logTask(logFile(dir, log), String(question || '')), 'log')
+  },
+  {
+    name: 'delegate_web',
+    title: 'Prepare a task for Gemini web',
+    description: 'Puts a read-only task and the files it needs into one text that the USER copies into gemini.google.com, which has its own limits. Nothing is sent automatically. Opens the panel with the copy button and the field for the answer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        folder: folderInput,
+        task: { type: 'string', description: 'A complete brief. Gemini web sees only this text and the files.' },
+        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Files or folders inside the project to include, at most 1 MB together. Files with credentials are left out.' }
+      },
+      required: ['task', 'files'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI } },
+    run: ({ folder, task, files }) => prepareWebTask({ folder, task, files })
   },
   {
     name: 'delegate_result',
@@ -265,6 +314,41 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     _meta: appOnly,
     async run({ refresh }) { return { content: [{ type: 'text', text: 'Quota' }], structuredContent: await getOverview(refresh === true) }; }
+  },
+  {
+    name: 'panel_web',
+    description: 'For the QuotaBridge panel: prepares any task for Gemini web.',
+    inputSchema: {
+      type: 'object',
+      properties: { folder: folderInput, source: { type: 'string', enum: ['task', 'review', 'log'] }, task: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, log: { type: 'string' } },
+      additionalProperties: false
+    },
+    _meta: appOnly,
+    run: prepareWebTask
+  },
+  {
+    name: 'panel_web_text',
+    description: 'For the QuotaBridge panel: the text to copy into Gemini web.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: appOnly,
+    async run({ folder, id }) {
+      const dir = projectFolder(folder);
+      const file = path.join(dir, core.taskAt(dir, id).rel, 'for-web-chat.md');
+      if (!fs.existsSync(file)) throw new InputError(`Task ${id} was not prepared for pasting`);
+      return { content: [{ type: 'text', text: 'Text to copy' }], structuredContent: { text: fs.readFileSync(file, 'utf8'), file } };
+    }
+  },
+  {
+    name: 'panel_web_answer',
+    description: 'For the QuotaBridge panel: saves the answer the user pasted.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' }, answer: { type: 'string' } }, required: ['id', 'answer'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ folder, id, answer }) {
+      const dir = projectFolder(folder);
+      core.saveAnswer(dir, id, String(answer));
+      return taskAnswer(dir, core.readTask(dir, id, true));
+    }
   },
   {
     name: 'panel_cancel',

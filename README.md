@@ -72,7 +72,7 @@ flowchart LR
     answer -->|"you check it"| you
 ```
 
-One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity and, with your key, for OpenCode Go. Codex and Claude Code are chosen by a fixed order.
+One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity and, with your key, for OpenCode Go. Simple searches go to a quick model and demanding work to a strong one: see [which model does what, and why](docs/MODELS.md).
 
 QuotaBridge has a second part, for people who work with an AI in the browser:
 
@@ -186,6 +186,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 | Document | Contents |
 |---|---|
 | [docs/DELEGATION.md](docs/DELEGATION.md) | Hand tasks to your other AI plans (Gemini, Codex, Claude) with one command, a ready-made skill, or a web chat |
+| [docs/MODELS.md](docs/MODELS.md) | Which model does which kind of task, with benchmarks, our own tests, and their limits |
 | [docs/TUTORIAL.md](docs/TUTORIAL.md) | Complete hands-on tutorial: install, local-only run, `.quotabridgeignore`, all client setups, approval gate, safe testing, production hygiene, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Complete threat model, auth flows, defense-in-depth architecture, and egress audit |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, request lifecycle, module map, and `~/.quotabridge/` storage model |

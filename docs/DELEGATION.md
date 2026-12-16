@@ -4,16 +4,17 @@ If you have more than one AI plan, one often runs out while another sits unused.
 
 It does not raise any limit. It spreads work over **your own** plans, through each provider's official app.
 
-## Two ways to delegate
+## Three ways to delegate
 
-| | **A. Command line** (recommended) | **B. Web chat through QuotaBridge** |
-|---|---|---|
-| How | `quotabridge.js run` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through QuotaBridge |
-| Automatic? | Yes. Your AI assistant can do it for you | No. Someone must paste the prompt and approve changes |
-| Workers | Antigravity (`agy`), Codex (`codex`), OpenCode (`opencode`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT |
-| Needs QuotaBridge running? | No | Yes, with a tunnel |
+| | **A. Command line** (recommended) | **B. Web chat through QuotaBridge** | **C. Copy and paste** |
+|---|---|---|---|
+| How | `quotabridge.js run` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through QuotaBridge | One text holds the task and its files. You paste it into the web chat and bring the answer back |
+| Automatic? | Yes. Your AI assistant can do it for you | No. Someone must paste the prompt and approve changes | No. Two copies by hand |
+| Works with | Antigravity (`agy`), Codex (`codex`), OpenCode (`opencode`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT, if your plan and country allow it | Any web chat, in any country it serves |
+| Can change files? | Yes, with `--write` | Yes, after your approval | No |
+| Needs QuotaBridge running? | No | Yes, with a tunnel | No |
 
-QuotaBridge gives a web chat access to a folder. It cannot open a chat or send a message, so method B always needs a person.
+QuotaBridge cannot open a web chat or send a message there, so B and C always need a person.
 
 ## Which plans give you extra quota?
 
@@ -24,7 +25,7 @@ Two apps from the same provider can draw on the same limit. Moving work between 
 | Claude Code and claude.ai | **No.** [They share one limit](https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan) |
 | Codex and ChatGPT (Plus, Pro, Business) | **Mostly no.** [They share one allowance](https://learn.chatgpt.com/docs/pricing); instant text replies do not count |
 | Antigravity's Gemini models and its Claude/GPT models | **Yes.** `agy usage` shows a separate weekly and 5-hour limit for each group |
-| Antigravity and the Gemini app | **Unknown.** [Google's plan page](https://antigravity.google/docs/plans/) mentions a "shared Gemini quota" without saying what shares it. Compare both before and after a task |
+| Antigravity and the Gemini app | **Very likely yes.** Google says [each product has its own AI usage limits](https://support.google.com/googleone/answer/16286513). Antigravity's plan page also mentions a "shared Gemini quota" without explaining it, so compare both before and after a task |
 | OpenCode Go and any other plan | **Yes.** [Go](https://opencode.ai/docs/go/) has its own 5-hour, weekly, and monthly limits |
 | OpenCode signed in with ChatGPT or Claude | **No.** [It uses that plan](https://opencode.ai/docs/providers/), so QuotaBridge does not use it |
 | Claude, OpenAI, and Google plans | **Yes.** They are separate companies |
@@ -61,7 +62,7 @@ auto would try: codex, then gemini
 
 #### OpenCode Go
 
-- QuotaBridge picks a Go model that does not use your requests for training, so "free" and "contributor" models are left out. `--to opencode --model glm-5.4` chooses another; `opencode models` lists them.
+- QuotaBridge [picks a Go model by the kind of task](MODELS.md), and never one that may use your requests for training: "free" and "contributor" models are left out. `--to opencode --model glm-5.4` chooses another; `opencode models` lists them.
 - To see what is left, set the environment variable `OPENCODE_API_KEY` to your Go key yourself. QuotaBridge sends it only to `opencode.ai`. Without it everything else still works.
 - Keep **Use balance** off in the OpenCode console if you do not want to pay more. When it is on, Go continues on paid credit after the limit.
 
@@ -89,9 +90,9 @@ In Claude Code, `/delegate` followed by the task is the surest way, because "del
 | Antigravity IDE and `agy` in a terminal | `/delegate` and text answers, no panel |
 | Antigravity on the web, cloud agents | Nothing: they run on Google's computers, where your other apps are not installed |
 
-In the panel, choose the project folder, write the task or pick a ready-made one, and start it. **Can edit files** counts for one task only. Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
+In the panel, choose the project folder and what to do, then start the task. Only **Change code** and **Design a page or interface** may edit files. **Gemini web** as the plan is [method C](#c-copy-and-paste). Answers, changed files, and a **Stop task** button are in the list below. The list also shows tasks started from a chat or a terminal.
 
-In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, `delegate_review`, and `delegate_log`, which are read-only. Keep the question for `delegate_edit`, which may change files.
+In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, `delegate_review`, `delegate_log`, and `delegate_web`, which are read-only. Keep the question for `delegate_edit`, which may change files.
 
 Tasks from a chat skip the Gemini group, because your chat most likely uses it already. Tasks from the panel may use every plan.
 
@@ -104,6 +105,9 @@ Run these inside your project folder:
 ```bash
 # Read-only question; the tool picks the plan
 node /path/to/quotabridge/quotabridge.js run "Review src/login.js for bugs. List path:line and the problem."
+
+# Say what kind of task it is, so a fitting model does it
+node /path/to/quotabridge/quotabridge.js run --for search "List every place that reads the config file."
 
 # Choose who does it
 node /path/to/quotabridge/quotabridge.js run --to gemini "Summarize docs/ in 10 bullet points."
@@ -140,8 +144,8 @@ All 7 file references exist. Whether the statements are right is for you to chec
 ### How `auto` chooses
 
 1. It skips apps that are not installed, and Antigravity groups or an OpenCode Go plan with less than 5% left.
-2. It prefers an Antigravity group or Go plan with **more quota left than time left** until its weekly reset, because that quota would expire unused.
-3. Then Codex, then Antigravity groups and Go plans that are being used up too fast. A Go plan without a key to read its quota comes after Codex.
+2. For `search` and `log` it starts with OpenCode Go, which has quick and cheap models. For everything else it starts with the strong plans: Codex and the two Antigravity groups. [The models and the reasons](MODELS.md)
+3. Among those strong plans, an Antigravity group with **more quota left than time left** until its weekly reset goes first, because that quota would expire unused. Then Codex, then groups that are being used up too fast.
 4. Claude Code goes last, and is skipped when the request comes from Claude Code.
 5. If a worker fails without changing files, the next one is tried. If it changed files first, the tool stops so you can look.
 
@@ -199,13 +203,32 @@ A free Cloudflare address changes when the tunnel restarts, and then you must co
 
 Your other assistant can read that short answer instead of all the files. If the chat changed code, check `git diff`, or use **Undo** in the dashboard.
 
+## C. Copy and paste
+
+Use this to spend the limits of the Gemini app instead of those of Antigravity. It suits questions, reviews, and plans about files you can name.
+
+**In the Antigravity panel:** choose **Gemini web** as the plan and prepare the task. Press **Copy task** and **Open Gemini**, paste, then copy Gemini's answer into the field below and save it. In a chat, the assistant may offer this itself for long reading tasks. Tell it when you have saved the answer.
+
+**In a terminal:**
+
+```bash
+node /path/to/quotabridge/quotabridge.js web --with src --with README.md "Where could an order be lost? Cite path:line."
+node /path/to/quotabridge/quotabridge.js collect <id> --file answer.txt
+```
+
+- The text holds up to 1 MB. If it is too long to paste, upload the file that is shown.
+- Files such as `.env` are left out, and well-known key formats are removed. Other secrets are not recognised.
+- Google [may use Gemini chats for training, and people may read some](https://support.google.com/gemini/answer/13594961). Temporary chats are not used for training.
+
+Nothing opens or fills in the website for you, on purpose: see [Stay within the rules](#stay-within-the-rules).
+
 ## Get the most out of your plans
 
 - **Delegate work that reads a lot and answers briefly.** Searching, summarizing, and first reviews save the most. A two-line fix costs more to explain than to do.
 - **Write the task for someone who knows nothing about your chat.** Name the files, the limits, and the answer format. "Table only" or "max. 10 bullets" keeps your main plan's cost low.
 - **Keep your strongest model for decisions and checking.**
 - **Use expiring quota first.** Run `quota` at the start of the day.
-- **Use smaller models for simple work**, for example `--to gemini --model <id>`. `agy models` lists the names.
+- **Say what kind of task it is** with `--for`, so simple work does not use a strong model.
 - **Always check the result.** A wrong answer you have to redo costs twice.
 
 ## Stay within the rules

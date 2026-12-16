@@ -17,11 +17,11 @@ Do it yourself when the task takes one or two file reads, depends on this conver
 
 ## Run
 
-1. Write a brief that makes sense without this conversation: the goal, the exact files or folders, the limits, what "done" means, and the answer format you want.
+1. Do not open the files the worker will read: that spends the quota you want to save. Write a brief that makes sense without this conversation: the goal, the exact files or folders, the limits, what "done" means, and the answer format you want.
 2. Run it from the project folder. Send the brief on standard input, so quotes need no escaping:
 
    ```bash
-   {{DELEGATE}} run --not {{NOT}} --file - <<'TASK'
+   {{DELEGATE}} run --for search --not {{NOT}} --file - <<'TASK'
    Find every caller of parseConfig under src/. For each one: path:line, and whether it handles a thrown error. Table only.
    TASK
    ```
@@ -31,9 +31,10 @@ Do it yourself when the task takes one or two file reads, depends on this conver
    ```powershell
 @'
 Find every caller of parseConfig under src/. Table only.
-'@ | {{DELEGATE}} run --not {{NOT}} --file -
+'@ | {{DELEGATE}} run --for search --not {{NOT}} --file -
    ```
 
+   - `--for` picks the plan and model: `search` to find, list, or summarize; `review` to look for bugs; `think` for hard analysis or a plan; `edit` for code changes; `design` for how a page looks. When unsure, leave it out: you then get a strong model.
    - Add `--write` only when the user wants files changed. Run one `--write` task at a time, and do not edit files yourself meanwhile.
    - Use `--to gemini`, `--to agy-claude`, `--to codex`, `--to opencode`, or `--to claude` when the user names one.
    - Allow up to 15 minutes; use a background command if your shell stops earlier.
@@ -57,4 +58,5 @@ Use these instead of writing a brief. Both are read-only.
 ## Other commands
 
 - `{{DELEGATE}} quota` shows what is left and which worker would go first.
+- `{{DELEGATE}} web --with src/a.js --with docs "task"` puts a read-only task and its files into one text that the user pastes into Gemini web or another chat. Offer it once when the files are many or long and the user is present: the Gemini app has its own limits. The command prints how to hand the answer back. Never operate the web chat yourself.
 - `{{DELEGATE}} web "task"` prepares a task for a web chat connected through QuotaBridge. Give the printed text to the user to paste; you cannot send it. Afterwards run `collect <id>`.
