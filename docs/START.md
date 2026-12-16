@@ -40,11 +40,34 @@ If it does not appear, paste it into the field in the panel and press **Save ans
 
 While it waits, at most 15 minutes, QuotaBridge looks at your clipboard. It only takes a text that ends with the number of this task and forgets everything else at once. You can switch this off with the checkbox.
 
+## 5. Or let a web AI work in your project directly
+
+No copying: you chat in the browser, and the AI reads and edits the files itself. It uses the limits of that web plan, not those of Antigravity.
+
+| Web AI | Who can connect it (checked on 16 December 2026) |
+|---|---|
+| Claude | [All plans](https://support.claude.com/en/articles/11175166), also Free |
+| Gemini | [In the US](https://support.google.com/gemini/answer/17209137), 18 or older, in English, personal account, History on |
+| ChatGPT | [Business, Enterprise, and Edu](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt) |
+
+1. Start it for one project. Your browser opens the dashboard:
+   ```bash
+   node /path/to/quotabridge/quotabridge.js serve /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
+   ```
+2. Copy the **URL Only · OAuth 2.1** address and add it in the web AI:
+   - **Claude:** Connectors → Add → Add custom connector.
+   - **Gemini:** Settings → Connected Apps → Custom apps.
+   - **ChatGPT:** Plugins → plus button → Add custom MCP server.
+3. Compare the 6-character code with the one in the dashboard, then approve.
+4. In a new chat, ask: `List the files in my project and summarize what it does.`
+
+This opens a public address to your project, protected by your approval. It changes at every start. For a permanent one, use [Tailscale Funnel](TUTORIAL.md#tailscale-funnel-setup-persistent-url).
+
 ## Questions
 
 ### How much Gemini web quota is left?
 
-Open Gemini, then **Settings → Usage Limits**. Google [offers no way](https://support.google.com/gemini/answer/16275805) for other programs to read it, so the panel cannot show it.
+Open Gemini, then **Settings → Usage Limits**. Google [documents no way](https://support.google.com/gemini/answer/16275805) for other programs to read it, even when you are signed in with the same account. Antigravity has its own separate limits, and those are the ones in the panel.
 
 ### Can Gemini web be fully automatic?
 
@@ -52,8 +75,10 @@ Not everywhere, and not through tricks. Tools that control the website or copy i
 
 | Way | Where it works | What it does |
 |---|---|---|
-| [Custom apps](https://support.google.com/gemini/answer/17209137) in Gemini web | US only, 18 or older, in English, personal account | Gemini reads your project itself through [QuotaBridge's server](../README.md#connect-a-web-ai) |
+| [Custom apps](https://support.google.com/gemini/answer/17209137) in Gemini web | In the US, 18 or older, in English, personal account, History on | Gemini reads and edits your project itself: [step 5](#5-or-let-a-web-ai-work-in-your-project-directly) |
 | [Tasks](https://support.google.com/gemini/answer/17094507) in the Gemini app | Not in the EU/EEA, Switzerland, the UK, or Nigeria | Google advertises work in local folders. Not connected to QuotaBridge |
+
+Google does not say how it decides that you are in the US. To see whether you have it, open Gemini in a browser, then **Settings → Connected Apps**, and look for **Custom apps**.
 
 ### Browser or the Gemini app for Windows?
 
