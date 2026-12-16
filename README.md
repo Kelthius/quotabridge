@@ -7,6 +7,8 @@
 
 **Use all the AI plans you already pay for.** When one plan runs low, QuotaBridge hands the task to another and brings back a short answer.
 
+[Quick Start](#quick-start) · [How it works](#how-it-works) · [Connect a web AI](#connect-a-web-ai) · [Safety](#safety) · [Documentation](#documentation)
+
 It works with **Antigravity (Gemini and Claude models), Codex, and Claude Code**, using each provider's official app and your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
 > Based on [Easy MCP](https://github.com/doc-shashank/easy-mcp) by Anh Phong. The server, dashboard, and file tools come from that project; delegation and [many security changes](docs/HARDENING_CHANGELOG.md) were added here.
@@ -25,7 +27,7 @@ node quotabridge.js quota            # what is ready, and what is left
 node quotabridge.js install claude   # add the skill (or: antigravity, codex)
 ```
 
-Start a new session in that app and hand over a task:
+Start a new session in that app and hand over a task. In Claude Code, type `/delegate`; in the other apps, start with "Delegate this:".
 
 ```text
 /delegate find every place that reads the config file and list which ones ignore errors
@@ -41,7 +43,23 @@ Tasks are read-only unless you add `--write`. The **[Delegation Guide](docs/DELE
 
 ---
 
-## Two Parts
+## How It Works
+
+```mermaid
+flowchart LR
+    you["You, or the AI app<br/>you work in"] -->|"task"| qb["QuotaBridge<br/>picks a plan with quota left"]
+    qb --> agy["Antigravity<br/>Gemini or Claude models"]
+    qb --> codex["Codex<br/>ChatGPT plan"]
+    qb --> claude["Claude Code<br/>Claude plan"]
+    agy --> answer["Short answer<br/>+ list of changed files"]
+    codex --> answer
+    claude --> answer
+    answer -->|"you check it"| you
+```
+
+One plan does each task. The other app reads your files and spends its own quota; only the answer comes back. Remaining quota can be read for Antigravity only, so Codex and Claude Code are chosen by a fixed order.
+
+QuotaBridge has a second part, for people who work with an AI in the browser:
 
 | | **Delegate** | **Connect a web AI** |
 |---|---|---|
@@ -62,9 +80,12 @@ node quotabridge.js serve /path/to/your/project --no-tunnel
 node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes --audit-log
 ```
 
+**Check first:** web apps limit custom MCP servers by plan, country, or account type: see [which plans allow it](docs/DELEGATION.md#1-check-that-the-plan-allows-it).
+
 Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer can reach it. New here? Follow the [step-by-step tutorial](docs/TUTORIAL.md).
 
-### Connecting an AI Client
+<details>
+<summary><strong>Three ways to sign in a client</strong></summary>
 
 1. **OAuth 2.1 (Recommended — no token in URL):**
    - Copy the bare `/mcp` URL (`URL Only · OAuth 2.1`) and paste it into your AI client's Custom MCP Connector settings.
@@ -74,7 +95,10 @@ Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer
 3. **Direct Master Token (Fallback for clients without OAuth/headers):**
    - Use `/mcp/<token>` only when a client cannot send `Authorization: Bearer` headers. Keep the link strictly private — anyone holding it has the same access as the AI.
 
-### Supported clients
+</details>
+
+<details>
+<summary><strong>Supported clients</strong></summary>
 
 | Client | Auth method | Recommended link mode |
 |---|---|---|
@@ -85,17 +109,20 @@ Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer
 | **Gemini CLI** | Scoped ephemeral token (`Authorization: Bearer`) | Local loopback (`http://127.0.0.1:9494/mcp`) |
 | **Cursor** | Scoped ephemeral token (`Authorization: Bearer`) | Local loopback or tunnel (`mcpServers` JSON in Tutorial Step 3) |
 
-Web apps limit custom MCP servers by plan, country, or account type: see [which plans allow it](docs/DELEGATION.md#1-check-that-the-plan-allows-it).
-
 See [docs/TUTORIAL.md](docs/TUTORIAL.md) Step 3 for concrete per-client setup, including the OAuth verification-code flow and ready-to-paste JSON snippets.
 
-The protections below apply to this part. Delegated tasks run inside the other app, under that app's own rules.
+</details>
 
 ---
 
-## Default Safety Posture
+## Safety
 
-Out of the box, QuotaBridge starts with restrictive defaults:
+**Delegated tasks** are read-only unless you add `--write`, and never skip permission checks. They run inside the other app, under that app's rules: the protections below do not apply to them, and the files they read go to that app's provider. See [what protects you](docs/DELEGATION.md#what-protects-you).
+
+**A connected web AI** can only reach one project folder. By default it cannot open `.env` files or private keys, and it cannot run shell commands. It **can** change files unless you start with `--read-only`; add `--confirm-writes` to approve each change first.
+
+<details>
+<summary><strong>All default protections for a connected web AI</strong></summary>
 
 - **Loopback-only HTTP bind:** Listens strictly on `127.0.0.1` (`server/index.js`). Admin routes (`/`, `/dashboard`, `/api/*`) reject any request containing tunnel/proxy headers or a non-loopback `Host`, and all `/api/*` endpoints require the per-process `X-Quotabridge-Admin` secret.
 - **Folder Jail: ON** — Resolves symlinks and dangling symlinks along every path component; blocks path traversal and Windows NTFS Alternate Data Streams (`:stream`).
@@ -103,9 +130,10 @@ Out of the box, QuotaBridge starts with restrictive defaults:
 - **Arbitrary Shell: OFF** — `execute_command` is disabled unless you pass `--enable-shell` or toggle it in the dashboard. Use **Profiles** (`C#`, `Rust`, `Node.js`, `Python`, `CLI Sandbox`) or **Allowlisted Presets** (`run_preset`, `shell: false`) instead.
 - **No silent outbound calls** — No telemetry, no Google Fonts, no launch-time GitHub checks unless `--check-updates` is explicitly enabled.
 
----
+</details>
 
-## Per-Project `.quotabridgeignore`
+<details>
+<summary><strong>Block more files with <code>.quotabridgeignore</code></strong></summary>
 
 Drop a `.quotabridgeignore` file in your project root to extend Secret Guard with project-specific patterns (`.gitignore`-style syntax, up to 1,000 rules, hot-reloaded automatically):
 
@@ -120,16 +148,21 @@ private_vault/
 
 Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_file`, `delete_file`, `search_files` (ripgrep, git-grep, and JS fallback), `git diff`, and `git show`.
 
----
+</details>
 
-## Honest Outbound Network Disclosure
+<details>
+<summary><strong>Every network connection it makes</strong></summary>
 
-When running QuotaBridge, the **only** possible outbound network connections are:
+**Delegating:** QuotaBridge itself sends nothing. The app it starts (`agy`, `codex`, or `claude`) connects to its own provider.
+
+**Connecting a web AI:** `quotabridge.js serve` only makes these connections. Programs you let the AI run can make their own.
 
 1. **Tunnel transport (only when tunnel is enabled):** `cloudflared` (Cloudflare Quick Tunnel) or `tailscale funnel` forwards public HTTPS requests to `127.0.0.1:<port>`. Use `--no-tunnel` for 100% offline local operation.
 2. **One-time `cloudflared` download (only if Cloudflare mode is selected and `cloudflared` is not installed):** Downloads from `github.com` / `*.githubusercontent.com` with mandatory SHA-256 verification and tar-slip checks. Supports explicit version/hash pinning via `QUOTABRIDGE_CLOUDFLARED_VERSION` + `QUOTABRIDGE_CLOUDFLARED_SHA256`.
 3. **AI-directed `fetch_url` tool (only when invoked by a connected AI):** Strictly `https://` only, embedded credentials rejected, DNS-pinned against private/loopback/link-local/CGNAT IPv4 & IPv6 ranges. Can be disabled in the dashboard or gated behind `--confirm-writes`.
 4. **Opt-in update check (OFF by default):** Only hits `api.github.com` if you pass `--check-updates` or set `QUOTABRIDGE_CHECK_UPDATES=1`.
+
+</details>
 
 ---
 
@@ -137,7 +170,7 @@ When running QuotaBridge, the **only** possible outbound network connections are
 
 | Document | Contents |
 |---|---|
-| [docs/DELEGATION.md](docs/DELEGATION.md) | Hand tasks to your other AI plans (Gemini, Codex, Claude) with `delegate.js`, a ready-made skill, or a web chat |
+| [docs/DELEGATION.md](docs/DELEGATION.md) | Hand tasks to your other AI plans (Gemini, Codex, Claude) with one command, a ready-made skill, or a web chat |
 | [docs/TUTORIAL.md](docs/TUTORIAL.md) | Complete hands-on tutorial: install, local-only run, `.quotabridgeignore`, all client setups, approval gate, safe testing, production hygiene, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Complete threat model, auth flows, defense-in-depth architecture, and egress audit |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, request lifecycle, module map, and `~/.quotabridge/` storage model |
