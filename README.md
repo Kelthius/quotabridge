@@ -26,9 +26,11 @@
 
 It starts each provider's official app with your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
-![Step-by-step recording of the panel. First, a task is written and started, and the answer appears. Then a task for Gemini web: choose it as the plan, name the files, copy, paste into Gemini, copy the answer there, and it appears in the panel.](docs/images/demo.gif)
+<p align="center">
+  <img src="docs/images/demo.gif" alt="Five steps: see what is left, write the task, read the answer, use Gemini web by copying the task, and copy the answer back." width="620">
+</p>
 
-*A real run in the panel with a sample project and sample quota numbers. The waiting is shortened, and the Gemini page is a simplified drawing with a sample answer. Every step in words: [Start here](docs/START.md).*
+<p align="center"><sub>Real screens with a sample project and sample numbers. Gemini's page is a drawing. <a href="docs/START.md">The same steps in words</a></sub></p>
 
 ---
 
@@ -72,9 +74,16 @@ It checks your apps, offers the optional Google extras, adds `/delegate` to the 
 node quotabridge.js panel /path/to/your/project
 ```
 
-![The QuotaBridge panel: remaining quota of each plan, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste.](docs/images/panel.png)
+<details>
+<summary><strong>See the whole panel</strong></summary>
 
-*The panel with a sample project and sample numbers. The address is secret, so only you can open it.*
+<p align="center">
+  <img src="docs/images/panel.png" alt="The QuotaBridge panel: remaining quota of each plan, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste." width="480">
+</p>
+
+Sample project and sample numbers. The panel has its own secret address, so only you can open it.
+
+</details>
 
 Something not working? `node quotabridge.js setup --check` shows what is ready and what is missing, and changes nothing.
 
@@ -139,6 +148,12 @@ Each answer ends with the tokens the other plan used, and whether the files and 
   <img src="docs/images/how-it-works.svg" alt="You work in Antigravity. QuotaBridge looks at the kind of task and the quota that is left. A search goes to quick models, a review to strong models, and long reading to Gemini web by copy and paste. Only a short answer comes back." width="100%">
 </p>
 
+**The layers, one by one:**
+
+<p align="center">
+  <img src="docs/images/layers.svg" alt="The layers. You work in Antigravity, another AI app, the browser, or a terminal. QuotaBridge chooses a plan, protects your files, and checks the answer. The official apps do the work with your own login. A short answer comes back. Separately, a web AI can work in one project folder through a secure address." width="100%">
+</p>
+
 - **Easy work goes to quick models, demanding work to strong ones.** The choice rests on public benchmarks and our own tests: [which model does what, and why](docs/MODELS.md).
 - **Quota that would expire goes first,** where an app reports what is left (Antigravity, and OpenCode Go with your key).
 - **If a plan is empty or overloaded, the next one takes over,** unless files were already changed.
@@ -170,7 +185,20 @@ node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confi
 
 Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer can reach it.
 
-![The web dashboard: the address to copy, links to add it to Claude, ChatGPT, or Gemini, the project folder, and the security switches.](docs/images/dashboard.png)
+<p align="center">
+  <img src="docs/images/connect.gif" alt="Five steps: start QuotaBridge for one project, copy the address, open Customize, Connectors, + Custom in Gemini, paste the address, then compare the code and approve." width="620">
+</p>
+
+**Gemini** offers this [in the US only](https://support.google.com/gemini/answer/17209137). **Claude** offers it on [all plans](https://support.claude.com/en/articles/11175166): the steps are the same, under "Add custom connector".
+
+<details>
+<summary><strong>See the dashboard</strong></summary>
+
+<p align="center">
+  <img src="docs/images/dashboard.png" alt="The web dashboard: the address to copy, links to add it to Claude, ChatGPT, or Gemini, the project folder, and the security switches." width="640">
+</p>
+
+</details>
 
 New here? Follow the [step-by-step tutorial](docs/TUTORIAL.md).
 

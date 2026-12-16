@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-labelledby="t">
+  <title id="t">The layers. 1: you work in Antigravity, another AI app, the browser, or a terminal. 2: QuotaBridge on your computer chooses a plan, protects your files, and checks the answer. 3: the official apps do the work with your own login. 4: a short answer comes back. Separately, a web AI can work in one project folder through a secure address.</title>
+  <defs><radialGradient id="b" cx=".5" cy="0" r=".8"><stop offset="0" stop-color="#2a1608"/><stop offset="1" stop-color="#0d0c0a"/></radialGradient></defs>
+  <style>
+    .dot { fill: none; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 0 300; opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .dot { animation: go 2.4s linear infinite; }
+      .long { animation-duration: 4.8s; }
+      @keyframes go { 0% { opacity: 1; stroke-dashoffset: 0; } 92% { opacity: 1; stroke-dashoffset: -100; } 93%, 100% { opacity: 0; stroke-dashoffset: -100; } }
+    }
+  </style>
+  <rect width="1200" height="640" rx="16" fill="url(#b)"/>
+  <g font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif">
+    <text x="30" y="40" font-size="16" font-weight="700" letter-spacing="1" fill="#f59e0b">1. WHERE YOU WORK</text>
+    <rect x="30" y="56" width="250" height="304" rx="14" fill="#12100e" stroke="#f59e0b" stroke-opacity=".5" stroke-width="1.5"/>
+    <rect x="42" y="70" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="56" y="105" font-size="19" font-weight="600" fill="#f5f0eb">Antigravity</text><text x="56" y="131" font-size="16" fill="#b5a89c">/delegate or the panel</text>
+    <rect x="42" y="166" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="56" y="201" font-size="19" font-weight="600" fill="#f5f0eb">Another AI app</text><text x="56" y="227" font-size="16" fill="#b5a89c">Codex, Claude, OpenCode</text>
+    <rect x="42" y="262" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="56" y="297" font-size="19" font-weight="600" fill="#f5f0eb">Browser or terminal</text><text x="56" y="323" font-size="16" fill="#b5a89c">same panel, same tasks</text>
+    <text x="330" y="40" font-size="16" font-weight="700" letter-spacing="1" fill="#f59e0b">2. QUOTABRIDGE</text>
+    <rect x="330" y="56" width="250" height="304" rx="14" fill="#12100e" stroke="#f59e0b" stroke-opacity=".5" stroke-width="1.5"/>
+    <rect x="342" y="70" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="356" y="105" font-size="19" font-weight="600" fill="#f5f0eb">Choose</text><text x="356" y="131" font-size="16" fill="#b5a89c">kind of task, quota left</text>
+    <rect x="342" y="166" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="356" y="201" font-size="19" font-weight="600" fill="#f5f0eb">Protect</text><text x="356" y="227" font-size="16" fill="#b5a89c">read-only by default</text>
+    <rect x="342" y="262" width="226" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="356" y="297" font-size="19" font-weight="600" fill="#f5f0eb">Check</text><text x="356" y="323" font-size="16" fill="#b5a89c">do the named files exist?</text>
+    <text x="630" y="40" font-size="16" font-weight="700" letter-spacing="1" fill="#7dd3fc">3. YOUR PLANS, YOUR LOGIN</text>
+    <rect x="630" y="56" width="280" height="304" rx="14" fill="#12100e" stroke="#7dd3fc" stroke-opacity=".5" stroke-width="1.5"/>
+    <rect x="642" y="70" width="256" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="656" y="105" font-size="19" font-weight="600" fill="#f5f0eb">Official apps</text><text x="656" y="131" font-size="16" fill="#b5a89c">Antigravity, Codex, Claude</text>
+    <rect x="642" y="166" width="256" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="656" y="201" font-size="19" font-weight="600" fill="#f5f0eb">OpenCode</text><text x="656" y="227" font-size="16" fill="#b5a89c">Google AI Studio, Go plan</text>
+    <rect x="642" y="262" width="256" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="656" y="297" font-size="19" font-weight="600" fill="#f5f0eb">Gemini web</text><text x="656" y="323" font-size="16" fill="#b5a89c">you paste and copy</text>
+    <text x="960" y="40" font-size="16" font-weight="700" letter-spacing="1" fill="#4ade80">4. THE RESULT</text>
+    <rect x="960" y="56" width="210" height="304" rx="14" fill="#12100e" stroke="#4ade80" stroke-opacity=".5" stroke-width="1.5"/>
+    <rect x="972" y="70" width="186" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="986" y="105" font-size="19" font-weight="600" fill="#f5f0eb">Short answer</text><text x="986" y="131" font-size="16" fill="#b5a89c">not whole files</text>
+    <rect x="972" y="166" width="186" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="986" y="201" font-size="19" font-weight="600" fill="#f5f0eb">Evidence</text><text x="986" y="227" font-size="16" fill="#b5a89c">path and line</text>
+    <rect x="972" y="262" width="186" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="986" y="297" font-size="19" font-weight="600" fill="#f5f0eb">Your edits</text><text x="986" y="323" font-size="16" fill="#b5a89c">only if you allow</text>
+    <path d="M280 208 L330 208" fill="none" stroke="#f59e0b" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0s" pathLength="100" d="M280 208 L330 208" stroke="#f59e0b"/>
+    <path d="M580 208 L630 208" fill="none" stroke="#f59e0b" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.8s" pathLength="100" d="M580 208 L630 208" stroke="#f59e0b"/>
+    <path d="M910 208 L960 208" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M910 208 L960 208" stroke="#4ade80"/>
+    <path d="M1065 360 C1065 420 1065 412 1000 412 L220 412 C155 412 155 420 155 360" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot long" style="animation-delay:0s" pathLength="100" d="M1065 360 C1065 420 1065 412 1000 412 L220 412 C155 412 155 420 155 360" stroke="#4ade80"/>
+    <text x="610" y="402" font-size="16" fill="#b5a89c" text-anchor="middle">the answer returns to where you work</text>
+    <path d="M30 446 H1170" stroke="#3a322a" stroke-width="1.5"/>
+    <text x="30" y="482" font-size="16" font-weight="700" letter-spacing="1" fill="#7dd3fc">OPTIONAL: A WEB AI WORKS IN YOUR PROJECT ITSELF</text>
+    <rect x="30" y="502" width="250" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="50" y="540" font-size="19" font-weight="600" fill="#f5f0eb">Web AI</text><text x="50" y="567" font-size="16" fill="#b5a89c">Claude, Gemini, ChatGPT</text>
+    <rect x="330" y="502" width="250" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="350" y="540" font-size="19" font-weight="600" fill="#f5f0eb">Secure address</text><text x="350" y="567" font-size="16" fill="#b5a89c">Cloudflare or Tailscale</text>
+    <rect x="630" y="502" width="280" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="650" y="540" font-size="19" font-weight="600" fill="#f5f0eb">QuotaBridge server</text><text x="650" y="567" font-size="16" fill="#b5a89c">you approve with a code</text>
+    <rect x="960" y="502" width="210" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="980" y="540" font-size="19" font-weight="600" fill="#f5f0eb">One folder</text><text x="980" y="567" font-size="16" fill="#b5a89c">nothing outside it</text>
+    <path d="M280 537 L330 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.0s" pathLength="100" d="M280 537 L330 537" stroke="#7dd3fc"/>
+    <path d="M330 559 L280 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:2.0s" pathLength="100" d="M330 559 L280 559" stroke="#4ade80"/>
+    <path d="M580 537 L630 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.8s" pathLength="100" d="M580 537 L630 537" stroke="#7dd3fc"/>
+    <path d="M630 559 L580 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M630 559 L580 559" stroke="#4ade80"/>
+    <path d="M910 537 L960 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M910 537 L960 537" stroke="#7dd3fc"/>
+    <path d="M960 559 L910 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.2s" pathLength="100" d="M960 559 L910 559" stroke="#4ade80"/>
+  </g>
+</svg>

@@ -2,7 +2,9 @@
 
 For people with a Google AI Pro or Ultra plan who work in Antigravity. Setting it up takes about 10 minutes, once.
 
-![The steps below, recorded in the panel](images/demo.gif)
+<p align="center">
+  <img src="images/demo.gif" alt="Five steps: see what is left, write the task, read the answer, use Gemini web by copying the task, and copy the answer back." width="620">
+</p>
 
 ## 1. Set it up
 
@@ -50,13 +52,17 @@ No copying: you chat in the browser, and the AI reads and edits the files itself
 | Gemini | [In the US](https://support.google.com/gemini/answer/17209137), 18 or older, in English, personal account, History on |
 | ChatGPT | [Business, Enterprise, and Edu](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt) |
 
+<p align="center">
+  <img src="images/connect.gif" alt="Five steps: start QuotaBridge for one project, copy the address, open Customize, Connectors, + Custom in Gemini, paste the address, then compare the code and approve." width="620">
+</p>
+
 1. Start it for one project. Your browser opens the dashboard:
    ```bash
    node /path/to/quotabridge/quotabridge.js serve /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
    ```
 2. Copy the **URL Only · OAuth 2.1** address and add it in the web AI:
    - **Claude:** Connectors → Add → Add custom connector.
-   - **Gemini:** Settings → Connected Apps → Custom apps.
+   - **Gemini:** Customize → [Connectors](https://gemini.google.com/customize/connectors) → **+ Custom**. Paste the address and press **Next**.
    - **ChatGPT:** Plugins → plus button → Add custom MCP server.
 3. Compare the 6-character code with the one in the dashboard, then approve.
 4. In a new chat, ask: `List the files in my project and summarize what it does.`
@@ -78,7 +84,7 @@ Not everywhere, and not through tricks. Tools that control the website or copy i
 | [Custom apps](https://support.google.com/gemini/answer/17209137) in Gemini web | In the US, 18 or older, in English, personal account, History on | Gemini reads and edits your project itself: [step 5](#5-or-let-a-web-ai-work-in-your-project-directly) |
 | [Tasks](https://support.google.com/gemini/answer/17094507) in the Gemini app | Not in the EU/EEA, Switzerland, the UK, or Nigeria | Google advertises work in local folders. Not connected to QuotaBridge |
 
-Google does not say how it decides that you are in the US. To see whether you have it, open Gemini in a browser, then **Settings → Connected Apps**, and look for **Custom apps**.
+Google does not say how it decides that you are in the US. To see whether you have it, open [Gemini's connectors](https://gemini.google.com/customize/connectors) (in the app: Customize → Connectors) and look for **+ Custom**. Your Gemini activity must be on. Google may then use your chats for training.
 
 ### Browser or the Gemini app for Windows?
 

@@ -216,7 +216,7 @@ Use this when a person has a web plan but none of the command-line apps.
    ```
 2. In the dashboard, copy the **URL Only · OAuth 2.1** address.
 3. Add it in the web app:
-   - **Gemini:** Settings → Connected Apps → Custom apps → Add a custom app.
+   - **Gemini:** Customize → [Connectors](https://gemini.google.com/customize/connectors) → + Custom.
    - **Claude:** Connectors → Add → Add custom connector.
    - **ChatGPT:** Plugins → plus button → Add custom MCP server.
 4. Compare the 6-character code with the one in the dashboard, then approve.

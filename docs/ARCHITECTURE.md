@@ -1,5 +1,7 @@
 # Architecture Overview
 
+![The layers of QuotaBridge, and the separate way for a web AI](images/layers.svg)
+
 QuotaBridge is a zero-dependency Node.js application composed of a lightweight launcher (`quotabridge.js serve`, in `serve.js`), an HTTP/MCP composition root (`server/index.js`), and focused security, transport, profile, and tool modules.
 
 ---
