@@ -531,3 +531,61 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
   assert.ok(mcp429, 'expected /mcp bearer failures to return 429');
   assert.ok(Number(mcp429.headers.get('retry-after')) >= 1);
 });
+
+test('one click can allow normal edits from one AI, and nothing more', async (t) => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-work-'));
+  const port = await getFreePort();
+  const masterToken = 'test_master_token_abcdef123456';
+  const child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server', 'index.js'), workDir, '--port', String(port), '--no-tunnel', '--enable-shell', '--confirm-writes'], {
+    env: { ...process.env, QUOTABRIDGE_HOME: homeDir, QUOTABRIDGE_PROJECT: workDir, QUOTABRIDGE_PORT: String(port), QUOTABRIDGE_TOKEN: masterToken, QUOTABRIDGE_TOKEN_EXPLICIT: '1', QUOTABRIDGE_TUNNEL: 'none' },
+    stdio: 'ignore'
+  });
+  t.after(async () => {
+    const gone = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await gone;
+    for (const p of [homeDir, workDir]) { try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); } catch {} }
+  });
+  const base = `http://127.0.0.1:${port}`;
+  await waitForServer(base);
+  const admin = /quotabridge-admin" content="([^"]+)"/.exec(await (await fetch(`${base}/`)).text())[1];
+  const api = async (url, body) => (await fetch(base + url, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': admin }, body: body && JSON.stringify(body) })).json();
+  const state = () => api('/api/dashboard');
+  const first = (await obtainScopedTokens(base, admin, 'mcp')).token.access_token;
+  const second = (await obtainScopedTokens(base, admin, 'mcp')).token.access_token;
+
+  /** Runs a call. When it asks, `answer` decides. Returns the question, or null if there was none. */
+  const ask = async (bearer, name, args, answer = { decision: 'deny' }) => {
+    let finished = false;
+    const call = rpcCall(base, bearer, 'tools/call', { name, arguments: args }).finally(() => { finished = true; });
+    for (;;) {
+      const [item] = (await state()).pendingToolApprovals;
+      if (item) { await api('/api/approvals/decide', { id: item.id, ...answer }); await call; return item; }
+      if (finished) { const { result } = await call; assert.ok(!result.isError, JSON.stringify(result)); return null; }
+      await new Promise(r => setTimeout(r, 20));
+    }
+  };
+  const write = (p) => ({ path: p, content: 'x\n' });
+
+  assert.equal((await ask(masterToken, 'write_file', write('m.txt'))).canTrust, false, 'only a signed-in AI can be trusted');
+  assert.equal((await ask(first, 'write_file', write('package.json'), { decision: 'approve', trust: true })).canTrust, false);
+  assert.deepEqual((await state()).trustedEditors, [], 'asking for trust on a powerful file gives none');
+  assert.equal((await ask(first, 'write_file', write('a.txt'), { decision: 'approve', trust: true })).canTrust, true);
+  assert.equal((await state()).trustedEditors.length, 1);
+
+  assert.equal(await ask(first, 'write_file', write('src/b.txt')), null, 'no more questions');
+  assert.equal(await ask(first, 'write_files', { files: [write('c.txt'), write('d.txt')] }), null);
+  assert.equal(await ask(first, 'batch', { calls: [{ tool: 'read_file', arguments: { path: 'a.txt' } }, { tool: 'write_file', arguments: write('e.txt') }] }), null);
+  assert.equal(fs.readFileSync(path.join(workDir, 'src', 'b.txt'), 'utf8'), 'x\n');
+  for (const [name, args] of [
+    ['delete_file', { path: 'a.txt' }], ['move_file', { from: 'a.txt', to: 'z.txt' }], ['execute_command', { command: 'echo hi' }],
+    ['write_file', write('package.json')], ['write_file', write('.github/workflows/x.yml')], ['write_file', write('src\\..\\.vscode\\tasks.json')], ['write_file', write('sub/run.BAT')], ['write_file', write('package.json.')], ['write_file', write('run.bat::$DATA')],
+    ['write_file', write('AGENTS.md')], ['write_files', { files: [write('ok.txt'), write('x.ps1')] }],
+    ['batch', { calls: [{ tool: 'write_file', arguments: write('f.txt') }, { tool: 'delete_file', arguments: { path: 'a.txt' } }] }]
+  ]) assert.ok(await ask(first, name, args), `${name} ${JSON.stringify(args)} still asks`);
+  assert.ok(await ask(second, 'write_file', write('g.txt')), 'another AI still asks');
+
+  await api('/api/approvals/ask-again', {});
+  assert.ok(await ask(first, 'write_file', write('h.txt')), 'asks again after it was taken back');
+});

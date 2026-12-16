@@ -75,6 +75,7 @@ const {
   createEphemeralTokenStore,
   createAuditLogger,
   requiresApprovalForCall,
+  isRoutineEdit,
   createApprovalGate,
   createTunnelIdleWatchdog
 } = require('./hardening');
@@ -870,6 +871,15 @@ const approvalGate = createApprovalGate({
   redact: redactLogSecrets
 });
 
+// AIs whose normal file edits need no more questions, until QuotaBridge stops. Only in memory.
+const trustedClients = new Map(); // key -> client name
+/** Only a signed-in AI can be trusted, and only for the project that is open now. */
+function editTrust(name, toolArgs, authCtx) {
+  const clientId = authCtx?.clientId;
+  if (!clientId || !isRoutineEdit(name, toolArgs, p => pathGuard.relOf(pathGuard.resolveInProject(p)), n => toolRegistry.TOOLS.find(t => t.name === n))) return {};
+  return { trustKey: `${clientId}\n${projectRoot}`, clientName: String(oauth?.oauthClients.get(clientId)?.name || 'this AI').slice(0, 40) };
+}
+
 const pathGuard = createPathGuard({
   getProjectRoot: () => projectRoot,
   isSkipJail: () => SKIP_JAIL,
@@ -1125,6 +1135,7 @@ const tunnelIdleWatchdog = createTunnelIdleWatchdog({
 // Dashboard restart helpers
 // ---------------------------------------------------------------------------
 function softRestart() {
+  trustedClients.clear();
   approvalGate.denyAll('Server soft-restarted');
   stopActiveReplSessions('soft-restart');
   toolRegistry.resetJobs();
@@ -1256,6 +1267,7 @@ function dashboardData() {
     projectIgnore: pathGuard.getProjectIgnoreSummary(),
     ephemeralTokens: ephemeralTokens.list(),
     pendingToolApprovals: approvalGate.listPending(),
+    trustedEditors: [...trustedClients].filter(([key]) => key.endsWith(`\n${projectRoot}`)).map(([, name]) => name),
     profilesSummary,
     profilesState,
     replSessions,
@@ -1522,7 +1534,8 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
           lastMcpActivityAt = Date.now();
           if (CONFIRM_WRITES) {
             const toolMeta = toolRegistry.TOOLS.find(t => t.name === params.name) || null;
-            if (requiresApprovalForCall(params.name, params.arguments, toolMeta, (n) => toolRegistry.TOOLS.find(t => t.name === n) || null)) {
+            const trust = editTrust(params.name, params.arguments, authCtx);
+            if (!trustedClients.has(trust.trustKey) && requiresApprovalForCall(params.name, params.arguments, toolMeta, (n) => toolRegistry.TOOLS.find(t => t.name === n) || null)) {
               const summary = formatCallSummary(params.name, params.arguments, null);
               pushServerLog('warn', 'server', `Awaiting dashboard approval for ${params.name}: ${summary}`);
               const decision = await approvalGate.requestApproval({
@@ -1531,7 +1544,8 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
                 summary,
                 source,
                 authCtx,
-                signal
+                signal,
+                ...trust
               });
               if (!decision.approved) {
                 recordCall(params.name, false, 0, {
@@ -2525,7 +2539,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { success: true, ...details });
     }
     if (req.method === 'POST' && url.pathname === '/api/approvals/decide') {
-      const { id, decision } = await readJsonBody(req);
+      const { id, decision, trust } = await readJsonBody(req);
       const outcome = approvalGate.decide(id, decision);
       if (!outcome.ok) {
         return sendJson(res, outcome.status, { success: false, error: outcome.error });
@@ -2535,7 +2549,19 @@ const server = http.createServer(async (req, res) => {
         'server',
         `Dashboard: ${decision === 'approve' ? 'approved' : 'denied'} tool call ${outcome.record.tool} (${outcome.record.summary})`
       );
+      const { trustKey, clientName } = outcome.record;
+      if (decision === 'approve' && trust === true && trustKey) {
+        trustedClients.set(trustKey, clientName);
+        approvalGate.approveTrusted(trustKey);
+        pushServerLog('warn', 'server', `Dashboard: ${clientName} may now edit normal files in this project without asking, until QuotaBridge stops`);
+      }
       return sendJson(res, 200, { success: true, id, decision });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/approvals/ask-again') {
+      trustedClients.clear();
+      pushServerLog('info', 'server', 'Dashboard: every AI asks before each change again');
+      scheduleDashboardPush('approvals');
+      return sendJson(res, 200, { success: true });
     }
 
     // MCP & direct call routes

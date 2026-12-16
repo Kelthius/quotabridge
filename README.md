@@ -262,7 +262,7 @@ See [docs/TUTORIAL.md](docs/TUTORIAL.md) Step 3 for concrete per-client setup, i
 
 **Delegated tasks** are read-only unless you add `--write`, and never skip permission checks. They run inside the other app, under that app's rules: the protections below do not apply to them, and the files they read go to that app's provider. See [what protects you](docs/DELEGATION.md#what-protects-you).
 
-**A connected web AI** can only reach one project folder. By default it cannot open `.env` files or private keys, and it cannot run shell commands. It asks you in the dashboard before each change, and `--read-only` turns changes off.
+**A connected web AI** can only reach one project folder. By default it cannot open `.env` files or private keys, and it cannot run shell commands. It asks you in the dashboard before each change. To save time, you can allow all normal edits from one AI with a single click. `--read-only` turns changes off.
 
 <details>
 <summary><strong>All default protections for a connected web AI</strong></summary>

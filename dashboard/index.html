@@ -232,6 +232,10 @@
           </div>
         </div>
         <div id="oauthClientsList" class="oauth-clients-list"></div>
+        <div id="trustedEditors" style="display:none;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-top:10px;">
+          <span id="trustedEditorsText"></span>
+          <button class="btn" type="button" style="padding:6px 10px;font-size:11px;flex-shrink:0;" onclick="askAgain(this)">Ask again</button>
+        </div>
       </div>
 
       <div class="telemetry-row">
@@ -786,6 +790,8 @@
       <button type="button" class="btn" id="toolPopNo" style="flex:1;" onclick="decideToolApproval('deny', this)">Deny</button>
       <button type="button" class="btn btn-primary" id="toolPopYes" style="flex:1;" onclick="decideToolApproval('approve', this)">Approve Once</button>
     </div>
+    <button type="button" class="btn" id="toolPopTrust" style="width:100%;margin-top:10px;display:none;" onclick="decideToolApproval('approve', this, true)"></button>
+    <p id="toolPopTrustNote" class="muted" style="font-size:11px;margin:8px 0 0;display:none;">For this project, until QuotaBridge stops. It still asks before deleting or moving files, running commands, opening web pages, and changing files that can start programs.</p>
   </div>
 </div>
 

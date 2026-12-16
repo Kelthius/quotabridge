@@ -105,3 +105,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
 15. **After an Independent Review:**
    - `serve` now asks before every change and closes an unused public address after 60 minutes without extra options. `--no-confirm-writes` turns the question off.
    - The check of file references no longer opens credential files.
+16. **One Click for Normal Edits:**
+   - The approval window can allow all normal edits from one AI in the current project, until QuotaBridge stops. Everything riskier still asks.

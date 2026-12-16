@@ -4087,6 +4087,9 @@ function renderPendingToolApprovals(d){
     const noBtn = document.getElementById('toolPopNo');
     noBtn.dataset.approvalId = item.id;
     noBtn.disabled = false;
+    const trustBtn = document.getElementById('toolPopTrust');
+    trustBtn.textContent = 'Allow all normal edits from ' + (item.clientName || 'this AI');
+    trustBtn.style.display = document.getElementById('toolPopTrustNote').style.display = item.canTrust ? 'block' : 'none';
     loadApprovalDetails(item.id);
   }
 }
@@ -4095,8 +4098,9 @@ async function loadApprovalDetails(id){
   const yesBtn = document.getElementById('toolPopYes');
   const argsEl = document.getElementById('toolPopArgs');
   const sizeEl = document.getElementById('toolPopSize');
-  yesBtn.disabled = true;
-  yesBtn.dataset.approvalId = '';
+  const trustBtn = document.getElementById('toolPopTrust');
+  yesBtn.disabled = trustBtn.disabled = true;
+  yesBtn.dataset.approvalId = trustBtn.dataset.approvalId = '';
   sizeEl.textContent = '';
   argsEl.textContent = 'Loading…';
   updateApprovalMore();
@@ -4118,9 +4122,9 @@ async function loadApprovalDetails(id){
     sizeEl.textContent = lines.toLocaleString() + (lines === 1 ? ' line, ' : ' lines, ') + details.chars.toLocaleString() + ' characters';
     argsEl.scrollTop = 0;
     updateApprovalMore();
-    yesBtn.dataset.approvalId = id;
+    yesBtn.dataset.approvalId = trustBtn.dataset.approvalId = id;
     // A short pause, so a click aimed at the previous request cannot approve this one.
-    setTimeout(() => { if (yesBtn.dataset.approvalId === id) yesBtn.disabled = false; }, 600);
+    setTimeout(() => { if (yesBtn.dataset.approvalId === id) yesBtn.disabled = trustBtn.disabled = false; }, 600);
   } catch (e) {
     if (prevPendingToolId !== id) return;
     argsEl.textContent = 'Could not load the full arguments (' + e.message + '). Deny this request, or reload the page to try again.';
@@ -4137,24 +4141,34 @@ function scrollApprovalArgs(){
   const el = document.getElementById('toolPopArgs');
   el.scrollTop += el.clientHeight * 0.9;
 }
-async function decideToolApproval(decision, btn){
+async function askAgain(btn){
+  btn.disabled = true;
+  try {
+    await fetch('/api/approvals/ask-again', { method: 'POST', headers: { 'X-Quotabridge-Admin': ADMIN } });
+    await tick();
+  } finally { btn.disabled = false; }
+}
+async function decideToolApproval(decision, btn, trust){
   const id = btn && btn.dataset ? btn.dataset.approvalId : '';
   if (!id) return;
   const yesBtn = document.getElementById('toolPopYes');
   const noBtn = document.getElementById('toolPopNo');
   if (yesBtn) yesBtn.disabled = true;
   if (noBtn) noBtn.disabled = true;
+  const trustBtn = document.getElementById('toolPopTrust');
+  if (trustBtn) trustBtn.disabled = true;
   try {
     await fetch('/api/approvals/decide', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
-      body: JSON.stringify({ id, decision })
+      body: JSON.stringify({ id, decision, trust: trust === true })
     });
     prevPendingToolId = '';
     await tick();
   } catch (e) {
     if (yesBtn) yesBtn.disabled = false;
     if (noBtn) noBtn.disabled = false;
+    if (trustBtn) trustBtn.disabled = false;
   }
 }
 
@@ -4162,6 +4176,9 @@ let prevEphemeralKey = '';
 function renderHardeningControls(d){
   const cw = document.getElementById('confirmWritesToggle');
   if (cw) cw.checked = !!d.confirmWrites;
+  const trusted = d.confirmWrites && d.trustedEditors || [];
+  document.getElementById('trustedEditors').style.display = trusted.length ? 'flex' : 'none';
+  document.getElementById('trustedEditorsText').textContent = [...new Set(trusted)].join(', ') + ' may edit normal files without asking';
   const al = document.getElementById('auditLogToggle');
   if (al) al.checked = !!d.auditLogEnabled;
   const ti = document.getElementById('tunnelIdleSelect');

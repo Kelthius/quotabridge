@@ -212,8 +212,9 @@ node quotabridge.js serve /path/to/your/project
 
 1. Ask the AI to edit a file. The call pauses; the dashboard shows a **Confirm Sensitive Tool Call?** overlay with the tool name, summary, and everything that will run. Known secrets are masked.
 2. **Approve Once** — this single call proceeds. Nothing is remembered; the next sensitive call pauses again.
-3. **Deny** — the call is rejected with `Denied by user in QuotaBridge dashboard` and recorded in the feed.
-4. If nobody responds within **120 seconds**, the call times out and is denied automatically.
+3. **Allow all normal edits from …** — this AI can write and edit normal files in this project without asking, until QuotaBridge stops or you click **Ask again**. Deleting, moving, commands, web pages, and files that can start programs still ask. Use Undo if you do not like a change.
+4. **Deny** — the call is rejected with `Denied by user in QuotaBridge dashboard` and recorded in the feed.
+5. If nobody responds within **50 seconds**, the call times out and is denied automatically.
 
 Gated tools: `write_file`, `write_files`, `edit_file`, `edit_files`, `delete_file`, `move_file`, `create_directory`, `execute_command`, `background_job`, `run_preset`, `set_project`, `execute`, `fetch_url` — plus any write/shell/profile-execution tool, and `batch` calls containing any of them.
 
@@ -280,7 +281,7 @@ Inspect it with:
 tail -n 20 ~/.quotabridge/audit.jsonl
 ```
 
-> Changes are denied after 50 seconds when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
+> Changes are denied after 50 seconds when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI edit while you are away, click **Allow all normal edits** first and rely on Undo and Git.
 
 ---
 

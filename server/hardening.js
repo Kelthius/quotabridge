@@ -234,6 +234,32 @@ function requiresApprovalForCall(toolName, toolArgs, toolMeta = null, lookupMeta
   return false;
 }
 
+// Files that can start a program, or give orders to another AI, are never a routine edit.
+const POWERFUL_FILE = /(^|\/)(\.[^/]*|package\.json|(gnu)?makefile|dockerfile|(agents|claude|gemini)\.md|[^/]*\.(bat|cmd|ps1|psm1|sh|vbs|exe|com|dll|msi|scr|lnk|reg))(\/|$)/i;
+
+/**
+ * May this call skip the question once the user trusts the AI for this project? Only writing and
+ * editing normal files. `realPath` returns the true path inside the project, or throws.
+ */
+function isRoutineEdit(toolName, toolArgs, realPath, lookupMeta = null) {
+  const a = toolArgs || {};
+  if (toolName === 'batch') {
+    return Array.isArray(a.calls) && a.calls.length > 0 && a.calls.every(c => c && c.tool !== 'batch' &&
+      (isRoutineEdit(c.tool, c.arguments, realPath) || (!!lookupMeta?.(c.tool) && !requiresApprovalForCall(c.tool, c.arguments, lookupMeta(c.tool), lookupMeta))));
+  }
+  const list = { write_file: [a], edit_file: [a], create_directory: [a], write_files: a.files, edit_files: a.edits }[toolName];
+  if (!Array.isArray(list) || !list.length) return false;
+  try {
+    return list.every(f => {
+      if (typeof f.path !== 'string') return false;
+      const real = realPath(f.path);
+      // Windows reads "run.bat.", "run.bat::$DATA" and "RUN~1.BAT" as other names for the same file.
+      if (path.isAbsolute(real) || /[. ](\/|$)|:|~\d/.test(real.replace(/\\/g, '/'))) return false;
+      return ![f.path, real].some(x => POWERFUL_FILE.test(x.replace(/\\/g, '/')));
+    });
+  } catch { return false; }
+}
+
 const PREVIEW_CHARS = 600;
 const MAX_SECTIONS = 500;
 // Control, zero-width, and text-direction characters can make text look different from what runs.
@@ -288,7 +314,7 @@ function createApprovalGate({ timeoutMs = 50000, maxPending = 20, onChange = nul
       : clean;
   }
 
-  function requestApproval({ tool, args, summary = '', source = 'MCP', authCtx = null, signal = null } = {}) {
+  function requestApproval({ tool, args, summary = '', source = 'MCP', authCtx = null, signal = null, trustKey = '', clientName = '' } = {}) {
     if (pending.size >= maxPending) {
       return Promise.resolve({ approved: false, reason: 'Too many pending tool approvals waiting in dashboard' });
     }
@@ -335,6 +361,8 @@ function createApprovalGate({ timeoutMs = 50000, maxPending = 20, onChange = nul
         source: String(source || 'MCP'),
         scope: authCtx?.scope || 'mcp',
         authKind: authCtx?.kind || 'master',
+        trustKey,
+        clientName,
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(expiresAt).toISOString(),
         expiresAtMs: expiresAt
@@ -366,6 +394,8 @@ function createApprovalGate({ timeoutMs = 50000, maxPending = 20, onChange = nul
       source: e.record.source,
       scope: e.record.scope,
       authKind: e.record.authKind,
+      canTrust: !!e.record.trustKey,
+      clientName: e.record.clientName,
       createdAt: e.record.createdAt,
       expiresAt: e.record.expiresAt,
       remainingSec: Math.max(0, Math.ceil((e.record.expiresAtMs - now) / 1000))
@@ -385,7 +415,14 @@ function createApprovalGate({ timeoutMs = 50000, maxPending = 20, onChange = nul
     }
   }
 
-  return { requestApproval, decide, listPending, getDetails, denyAll };
+  /** Approves what is already waiting under the same trust. */
+  function approveTrusted(trustKey) {
+    for (const entry of [...pending.values()]) {
+      if (trustKey && entry.record.trustKey === trustKey) entry.finish({ approved: true, reason: '' });
+    }
+  }
+
+  return { requestApproval, decide, listPending, getDetails, denyAll, approveTrusted };
 }
 
 // ---------------------------------------------------------------------------
@@ -438,6 +475,7 @@ module.exports = {
   createAuditLogger,
   ALWAYS_CONFIRM_TOOLS,
   requiresApprovalForCall,
+  isRoutineEdit,
   createApprovalGate,
   describeArguments,
   createTunnelIdleWatchdog

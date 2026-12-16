@@ -66,6 +66,7 @@ No copying: you chat in the browser, and the AI reads and edits the files itself
    - **ChatGPT:** Plugins → plus button → Add custom MCP server.
 3. Compare the 6-character code with the one in the dashboard, then approve.
 4. In a new chat, ask: `List the files in my project and summarize what it does.`
+5. At the first change, approve it once, or click **Allow all normal edits** so it stops asking for normal files.
 
 This opens a public address to your project, protected by your approval. It changes at every start. For a permanent one, use [Tailscale Funnel](TUTORIAL.md#tailscale-funnel-setup-persistent-url).
 
