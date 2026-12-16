@@ -34,6 +34,7 @@ const WORKERS = {
   codex: { bin: 'codex', label: 'Codex: ChatGPT plan' },
   opencode: { bin: 'opencode', label: 'OpenCode: Go plan', group: /^go-/ },
   aistudio: { bin: 'opencode', label: 'Google AI Studio: your API key, through OpenCode' },
+  ultra: { bin: 'opencode', label: 'Google AI Ultra: extra allowance in OpenCode (trial until 9 January 2027)' },
   claude: { bin: 'claude', label: 'Claude Code: Claude plan' }
 };
 
@@ -43,6 +44,7 @@ const HELP = `Usage:
   node quotabridge.js serve [folder]         Connect a web AI to a project folder (serve --help)
   node quotabridge.js setup                  Guided setup: checks your apps, adds Google AI Studio, runs a test
   node quotabridge.js setup --check          Only show what works and what is missing
+  node quotabridge.js panel [folder]         Open the panel in your browser: quota, tasks, answers, Gemini web
   node quotabridge.js quota                  Show which subscriptions are ready and what is left
   node quotabridge.js run [options] "task"   Give a task to another subscription
   node quotabridge.js review ["focus"]       Let another subscription review your uncommitted changes
@@ -219,7 +221,7 @@ function poolState(buckets, group, now = Date.now()) {
 }
 
 /** Order for `auto`: the plans that suit this kind of task, and among equals the one with quota to spare. */
-const FIXED_SCORE = { codex: 1 };
+const FIXED_SCORE = { codex: 1, ultra: 1.1 }; // the Ultra extra would expire each month
 function rankWorkers({ installed, buckets, exclude = [], kind = 'review', now }) {
   return ORDER[kind].flatMap(group => group.flatMap(name => {
     const w = WORKERS[name];
@@ -259,20 +261,42 @@ function aiStudioState() {
   return { ready: true, note: `${saved.paid ? 'On, with a key that COSTS MONEY per use' : 'On, free tier'}. What is left: aistudio.google.com/rate-limit` };
 }
 
+/** The accounts OpenCode is connected to, by name only. It is asked, its login file is never read. */
+async function openCodeAccounts() {
+  const bin = findBin('opencode');
+  if (!bin) return { go: false, ultra: false };
+  const { stdout, code } = await runProcess(bin, ['auth', 'list'], { cwd: os.homedir(), timeoutMs: 20000 });
+  if (code !== 0) return { go: true, ultra: false }; // unknown: let it try
+  return { go: /^OpenCode Go\b/m.test(stdout), ultra: /^Google AI Ultra\b/im.test(stdout) };
+}
+
+function ultraState(accounts) {
+  if (!accounts.ultra) return { ready: false, note: 'Off. Only for AI Ultra members: run "node quotabridge.js setup"' };
+  if (!readSettings().ultra) return { ready: false, note: 'Connected but not turned on. Run "node quotabridge.js setup"' };
+  return { ready: true, note: 'On. What is left: type /usage in OpenCode' };
+}
+
+/** Workers that need more than an installed app: are they ready, and what to say about them. */
+async function findStates() {
+  const accounts = await openCodeAccounts();
+  return { aistudio: aiStudioState(), ultra: ultraState(accounts), opencode: { ready: accounts.go, note: 'Not signed in. Only for an OpenCode Go plan: run "opencode auth login"' } };
+}
+const namesNotReady = (states) => Object.keys(states).filter(name => !states[name].ready);
+
 /** What the quota command and the Antigravity panel show. */
 async function getOverview(exclude = hostWorker()) {
-  const buckets = await readQuota();
+  const [buckets, states] = await Promise.all([readQuota(), findStates()]);
   const workers = Object.entries(WORKERS).map(([name, w]) => {
-    const studio = name === 'aistudio' && findBin(w.bin) ? aiStudioState() : null;
-    const installed = studio ? studio.ready : !!findBin(w.bin);
+    const special = findBin(w.bin) && states[name];
+    const installed = special ? special.ready : !!findBin(w.bin);
     const state = installed && w.group ? poolState(buckets, w.group) : null;
     return {
-      name, label: w.label, installed, note: studio ? studio.note : quotaNote(name, w, installed, state),
+      name, label: w.label, installed, note: special && (name !== 'opencode' || !special.ready) ? special.note : quotaNote(name, w, installed, state),
       limits: state ? state.buckets.map(x => ({ window: x.window, left: x.remaining_fraction, resets: x.reset_time || null })) : []
     };
   });
   const installed = installedBins();
-  exclude = [...exclude, ...notReady()];
+  exclude = [...exclude, ...namesNotReady(states)];
   const orders = Object.fromEntries(KINDS.map(kind => [kind, rankWorkers({ installed, buckets, exclude, kind })]));
   return { workers, orders };
 }
@@ -293,7 +317,6 @@ function describeOverview({ workers, orders }) {
 
 const installedBins = () => [...new Set(Object.values(WORKERS).map(w => w.bin))].filter(findBin);
 // Called from Claude Code, sending work to Claude Code would save nothing.
-const notReady = () => (aiStudioState().ready ? [] : ['aistudio']);
 const hostWorker = () => (process.env.CLAUDECODE ? ['claude'] : []);
 
 // --- Tasks -----------------------------------------------------------------
@@ -439,11 +462,11 @@ async function pickOpenCodeModel(bin, name, kind) {
   // "free" and "contributor" models may use requests for training.
   const ids = stdout.split(/\r?\n/).map(l => l.trim().split('/')).filter(([p, id, more]) => p === provider && more === undefined && /^[\w.-]+$/.test(id) && !/free|contributor/.test(id));
   const model = chooseModel(name, kind, ids.map(([, id]) => id));
-  if (!model) throw new Error(name === 'aistudio' ? 'OpenCode lists no free Google model' : 'No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
+  if (!model) throw new Error(name !== 'opencode' ? 'OpenCode lists no fitting Google model' : 'No OpenCode Go models found. Run "opencode auth login" and choose OpenCode Go');
   return `${provider}/${model}`;
 }
 
-const PROVIDERS = { opencode: 'opencode-go', aistudio: 'google' };
+const PROVIDERS = { opencode: 'opencode-go', aistudio: 'google', ultra: 'google-ai-plan' };
 const providerEnv = (name) => (name === 'aistudio' ? { GEMINI_API_KEY: process.env.GEMINI_API_KEY || '' } : {});
 
 /** OpenCode repeats a refused request for hours. Another plan is quicker. */
@@ -499,8 +522,8 @@ async function runWorker(name, task, { write, model, timeoutMs, kind }) {
     tokens = countTokens(u?.input_tokens - (u?.cached_input_tokens || 0), u?.output_tokens, u?.cached_input_tokens);
     const problem = events.findLast(e => e.type === 'turn.failed' || e.type === 'error');
     if (res.code !== 0 && problem) failed = String(problem.error?.message || problem.message || 'failed').slice(0, 400);
-  } else if (PROVIDERS[name]) {
-    const studio = name === 'aistudio' ? aiStudioState() : null;
+  } else if (Object.hasOwn(PROVIDERS, name)) {
+    const studio = name === 'aistudio' ? aiStudioState() : name === 'ultra' ? ultraState(await openCodeAccounts()) : null;
     if (studio && !studio.ready) return { ok: false, text: '', error: studio.note };
     try { model = !model ? await pickOpenCodeModel(bin, name, kind) : model.startsWith(`${PROVIDERS[name]}/`) ? model : `${PROVIDERS[name]}/${model}`; } catch (e) { return { ok: false, text: '', error: e.message }; }
     // Started without the shared background service, which would not see these settings.
@@ -604,7 +627,7 @@ async function runWorkers(task, opts) {
   const before = treeState(dir);
   if (write && !before) console.error('Warning: this folder is not a Git repository, so changes cannot be listed or undone with Git.');
   const candidates = opts.to !== 'auto' ? [opts.to] : rankWorkers({
-    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker(), ...notReady()], kind: opts.kind
+    installed: installedBins(), buckets: await readQuota(), exclude: [...opts.not, ...hostWorker(), ...namesNotReady(await findStates())], kind: opts.kind
   });
   if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
@@ -756,6 +779,11 @@ function parseArgs(argv) {
 async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') { console.log(HELP); return 0; }
+  if (command === 'panel') {
+    const folder = rest.find(a => !a.startsWith('--'));
+    if (rest.some(a => a.startsWith('--') && a !== '--no-open') || (folder && !fs.existsSync(folder))) throw new UsageError('panel takes a project folder and --no-open');
+    return (await require('./panel').startPanel({ folder: path.resolve(folder || '.'), open: !rest.includes('--no-open') })).closed;
+  }
   if (command === 'setup') return require('./setup').setup(rest);
   const { opts, words } = parseArgs(rest);
   if (command === 'quota') { console.log(describeOverview(await getOverview())); return 0; }
@@ -797,6 +825,6 @@ function start(argv) {
 }
 
 module.exports = {
-  UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
+  UsageError, WORKERS, start, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
   createTask, preparePaste, saveAnswer, readTask, listTasks, saveStatus, taskAt, recentProjects, releaseLock
 };

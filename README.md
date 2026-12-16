@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#set-it-up-in-3-steps"><b>Set up</b></a> &bull;
-  <a href="#get-the-most-from-google-ai-pro"><b>Google AI Pro</b></a> &bull;
+  <a href="#get-the-most-from-google-ai-pro-or-ultra"><b>Google AI Pro and Ultra</b></a> &bull;
   <a href="#use-it">Use it</a> &bull;
   <a href="#how-it-works">How it works</a> &bull;
   <a href="#connect-a-web-ai">Connect a web AI</a> &bull;
@@ -33,7 +33,21 @@ It starts each provider's official app with your own login. It does not raise an
 
 ## Set It Up in 3 Steps
 
-**1. Install what you need.** [Node.js](https://nodejs.org) 18 or newer, [Git](https://git-scm.com), and at least one AI app. For a Google plan, take [Antigravity](https://antigravity.google/download) and [OpenCode](https://opencode.ai/download), which is free.
+**1. Install what you need.** [Node.js](https://nodejs.org) 18 or newer, [Git](https://git-scm.com), and at least one AI app.
+
+For a Google plan that is Antigravity, plus its `agy` command, which is a [separate install](https://antigravity.google/docs/cli):
+
+```powershell
+# Windows, in PowerShell
+irm https://antigravity.google/cli/install.ps1 | iex
+```
+
+```bash
+# macOS and Linux
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+```
+
+Then run `agy` once and sign in. [OpenCode](https://opencode.ai/download) is optional and free: it adds the last two rows of [the picture below](#get-the-most-from-google-ai-pro-or-ultra).
 
 **2. Download QuotaBridge and start the guided setup.**
 
@@ -43,7 +57,7 @@ cd quotabridge
 node quotabridge.js setup
 ```
 
-It checks your apps, offers the free Google AI Studio models, adds `/delegate` to the app you work in, and runs one small test. It asks before every change and never asks for a key or password.
+It checks your apps, offers the optional Google extras, adds `/delegate` to the app you work in, and runs one small test. It asks before every change and never asks for a key or password.
 
 **3. Restart that app and hand over a task.**
 
@@ -51,34 +65,45 @@ It checks your apps, offers the free Google AI Studio models, adds `/delegate` t
 /delegate find every place that reads the config file and list which ones ignore errors
 ```
 
+**Prefer buttons?** Open the panel in your browser. It shows what is left, runs tasks, and prepares tasks for Gemini web:
+
+```bash
+node quotabridge.js panel /path/to/your/project
+```
+
+![The QuotaBridge panel: remaining quota of each plan, a form for a new task, and the list of tasks with a Gemini web task waiting for copy and paste.](docs/images/panel.png)
+
+*The panel with a sample project and sample numbers. Only your own computer can open it.*
+
 Something not working? `node quotabridge.js setup --check` shows what is ready and what is missing, and changes nothing.
 
 ---
 
-## Get the Most from Google AI Pro
+## Get the Most from Google AI Pro or Ultra
 
-With a Google account and Google AI Pro, you can use several separate limits. QuotaBridge works with these:
+<p align="center">
+  <img src="docs/images/google-plans.svg" alt="One Google plan, several separate limits. On Pro and Ultra: Antigravity's Gemini models, Antigravity's Claude and GPT models, Gemini web by copy and paste, and Google AI Studio with a free key. Only on Ultra: an extra allowance through OpenCode, a trial until 9 January 2027." width="100%">
+</p>
 
-| Where | Best for | Automatic? | Good to know |
-|---|---|---|---|
-| **Antigravity: Gemini models** | Your main work | Yes | Weekly and 5-hour limit |
-| **Antigravity: Claude and GPT models** | Reviews and edits | Yes | Has its own limits, separate from Gemini |
-| **Google AI Studio** (free API key) | Searches and logs | Yes, after `setup` | Anyone can get a key. Daily limit, and sometimes overloaded. Not for confidential code |
-| **Gemini web** | Long reading, questions, plans | No, you copy and paste | Very likely separate from Antigravity |
+- **Antigravity** has two groups of models with their own weekly and 5-hour limits. Tasks from your chat go to the other group first.
+- **Gemini web** has [its own limits](https://support.google.com/gemini/answer/16275805): 4 times the normal ones on Pro, and 5 or 20 times those of Pro on Ultra. Google offers no official way to automate it, so you copy and paste. The panel prepares everything.
+- **Google AI Studio** is free for anyone, with a daily limit. It is sometimes overloaded and not for confidential code.
+- **AI Ultra members** get an [extra monthly allowance](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) for Gemini 4 in OpenCode, a trial until 9 January 2027. [What to know before turning it on](docs/DELEGATION.md#google-ai-ultra-extra)
+- **Family members** [share one Antigravity limit](https://support.google.com/googleone/answer/9004015). The Claude models need a paid plan, not a free trial.
 
 **A good routine:**
 
 1. Work in Antigravity as usual.
 2. Say `/delegate` for searching, summarizing, and logs. These go to a quick or free model.
-3. For one big question about many files, choose **Gemini web** in the QuotaBridge panel. It copies the task and the files for you.
+3. For one big question about many files, choose **Gemini web** as the plan in the QuotaBridge panel. It copies the task and the files for you.
 4. Keep Antigravity's strong models for writing code and for checking.
 
 Small tasks are not worth handing over: explaining them costs more than doing them.
 
 <details>
-<summary><strong>What is included in Google AI Pro but not connected here</strong></summary>
+<summary><strong>Included in your Google plan but not connected here</strong></summary>
 
-- **[Jules](https://jules.google/docs/usage-limits/)** works on GitHub repositories on its own, with 100 tasks a day on Pro. Use it directly for fixes and tests that can wait.
+- **[Jules](https://jules.google/docs/usage-limits/)** works on GitHub repositories on its own, with 100 tasks a day on Pro and 300 on Ultra. Use it directly for fixes and tests that can wait.
 - **[$10 of Google Cloud credit a month](https://support.google.com/googleone/answer/14534406)**. Google does not clearly say whether it pays for AI Studio, and using it needs a project with billing. QuotaBridge does not need it.
 
 Checked on 16 December 2026. Google changes this often.
@@ -97,6 +122,7 @@ Checked on 16 December 2026. Google changes this often.
 | Explain a long log | `/delegate explain build.log` | `node quotabridge.js log build.log` |
 | Let another plan change files | Ask for the change | `node quotabridge.js run --write "…"` |
 | See what is left | Open the panel in Antigravity | `node quotabridge.js quota` |
+| Open the panel in a browser | | `node quotabridge.js panel` |
 
 In a terminal, start it from your project folder and use the full path to `quotabridge.js`. In Codex and OpenCode, write "Delegate this:" instead of `/delegate`.
 
@@ -108,15 +134,9 @@ Each answer ends with the tokens the other plan used, and whether the files and 
 
 ## How It Works
 
-```mermaid
-flowchart LR
-    you["The app<br/>you work in"] -->|"task"| qb["QuotaBridge<br/>picks plan and model"]
-    qb -->|"search, logs"| quick["Quick models<br/>OpenCode Go, AI Studio"]
-    qb -->|"reviews, edits,<br/>hard questions"| strong["Strong models<br/>Codex, Antigravity"]
-    quick --> answer["Short answer"]
-    strong --> answer
-    answer -->|"you check it"| you
-```
+<p align="center">
+  <img src="docs/images/how-it-works.svg" alt="You work in Antigravity. QuotaBridge looks at the kind of task and the quota that is left. A search goes to quick models, a review to strong models, and long reading to Gemini web by copy and paste. Only a short answer comes back." width="100%">
+</p>
 
 - **Easy work goes to quick models, demanding work to strong ones.** The choice rests on public benchmarks and our own tests: [which model does what, and why](docs/MODELS.md).
 - **Quota that would expire goes first,** where an app reports what is left (Antigravity, and OpenCode Go with your key).
@@ -147,7 +167,11 @@ node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confi
 
 **Check first:** web apps limit custom MCP servers by plan, country, or account type: see [which plans allow it](docs/DELEGATION.md#1-check-that-the-plan-allows-it).
 
-Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer can reach it. New here? Follow the [step-by-step tutorial](docs/TUTORIAL.md).
+Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer can reach it.
+
+![The web dashboard: the address to copy, links to add it to Claude, ChatGPT, or Gemini, the project folder, and the security switches.](docs/images/dashboard.png)
+
+New here? Follow the [step-by-step tutorial](docs/TUTORIAL.md).
 
 <details>
 <summary><strong>Three ways to sign in a client</strong></summary>

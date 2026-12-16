@@ -21,7 +21,7 @@ Do it yourself when the task takes one or two file reads, depends on this conver
 2. Call `delegate_task` for anything that only reads. Call `delegate_edit` only when the user wants files changed; run one at a time and do not edit files yourself meanwhile.
    - `folder` is the project's full path.
    - `kind` picks the plan and model. For `delegate_task`: `search` to find, list, or summarize; `review` to look for bugs; `think` for hard analysis or a plan. For `delegate_edit`: `edit`, or `design` for how a page looks. When unsure, leave it out: you then get a strong model.
-   - Leave `worker` out, unless the user names one: `codex`, `opencode`, `claude`, `agy-claude` (Antigravity's Claude/GPT group), `aistudio` (Google AI Studio, searches and logs only), or `gemini`.
+   - Leave `worker` out, unless the user names one: `codex`, `opencode`, `claude`, `agy-claude` (Antigravity's Claude/GPT group), `aistudio` (Google AI Studio, searches and logs only), `ultra` (AI Ultra extra, only if the user set it up), or `gemini`.
 3. For two common cases there is no brief to write: `delegate_review` reviews the uncommitted changes, and `delegate_log` explains a long log file. Both only read.
 4. If the task is still running, call `delegate_result` with its id until it is finished.
 

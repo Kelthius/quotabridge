@@ -44,7 +44,8 @@ ${codexJs}`);
     fs.writeFileSync(oc, `const fs = require('fs'); const args = process.argv.slice(2);
 const emit = o => console.log(JSON.stringify(o));
 if (args[0] === '--version') console.log('opencode v2.5.1');
-else if (args[0] === 'models') console.log('opencode/x-free\\nopencode-go/a-contributor\\nopencode-go/glm-5.4\\ngoogle/gemini-2.5-flash-lite\\ngoogle/gemini-3.5-flash-lite\\ngoogle/gemini-4-neon');
+else if (args[0] === 'auth') console.log('OpenCode Go     OpenCode Go      stored' + (process.env.FAKE_ULTRA ? '\\nGoogle AI Ultra plan  (email)  stored' : ''));
+else if (args[0] === 'models') console.log('google-ai-plan/gemini-4-neon\\ngoogle-ai-plan/gemini-4-hydrogen\\nopencode/x-free\\nopencode-go/a-contributor\\nopencode-go/glm-5.4\\ngoogle/gemini-2.5-flash-lite\\ngoogle/gemini-3.5-flash-lite\\ngoogle/gemini-4-neon');
 else { const brief = fs.readFileSync(0, 'utf8'); const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
 ${openCodeJs} }`);
     fs.writeFileSync(path.join(bin, 'opencode.cmd'), `@"${process.execPath}" "${oc}" %*\r\n`);
@@ -75,9 +76,9 @@ test('quick work goes to the quick plan, demanding work to strong ones', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
   const pool = (id, left) => ({ id, window: 'weekly', remaining_fraction: left, reset_time: new Date(now + 3 * DAY).toISOString() });
   const rank = (kind, go) => rankWorkers({ installed: ['agy', 'codex', 'opencode', 'claude'], now, kind, buckets: [pool('gemini-weekly', 0.2), pool('3p-weekly', 0.9), pool('go-weekly', go)] });
-  assert.deepEqual(rank('search', 0.3), ['opencode', 'aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
-  assert.deepEqual(rank('search', 0.01), ['aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
-  assert.deepEqual(rank('edit', 1), ['agy-claude', 'codex', 'gemini', 'opencode', 'claude'], 'spare quota never puts a weaker plan first');
+  assert.deepEqual(rank('search', 0.3), ['opencode', 'ultra', 'aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('search', 0.01), ['ultra', 'aistudio', 'agy-claude', 'codex', 'gemini', 'claude']);
+  assert.deepEqual(rank('edit', 1), ['agy-claude', 'ultra', 'codex', 'gemini', 'opencode', 'claude'], 'spare quota never puts a weaker plan first');
 });
 
 test('the model fits the kind of task, also when newer versions appear', () => {
@@ -228,6 +229,36 @@ test('AI Studio is used only after setup agreed to this key, and only for quick 
   assert.match(run(['run', '--to', 'aistudio', 'x'], { env }).stderr, /not turned on/, 'a changed key needs a new check');
 });
 
+test('the AI Ultra extra is used only when connected and agreed to, and never sees a key', (t) => {
+  const { home, run } = setup(t, 'answer("codex did it");', 'emit({ type: "text", part: { messageID: "m", text: [args[args.indexOf("--model") + 1], process.env.GEMINI_API_KEY || "no key"].join(" ") } });');
+  const env = { FAKE_ULTRA: '1', GEMINI_API_KEY: 'test-key' };
+  assert.match(run(['run', '--to', 'ultra', 'x']).stderr, /Only for AI Ultra/);
+  assert.match(run(['run', '--to', 'ultra', 'x'], { env }).stderr, /not turned on/);
+  const res = run(['setup'], { env: { FAKE_ULTRA: '1', QUOTABRIDGE_SETUP_PIPE: '1' }, input: '\ny\ny\nnone\nn\n' });
+  assert.match(res.stdout, /losing this extra for good[^]*Turned on/);
+  assert.match(run(['run', '--to', 'ultra', 'x'], { env }).stdout, /google-ai-plan\/gemini-4-neon no key/);
+  assert.match(run(['run', '--for', 'search', '--not', 'opencode', 'x'], { env }).stdout, /google-ai-plan\/gemini-4-hydrogen/);
+  assert.match(run(['run', '--to', 'ultra', 'x']).stderr, /Only for AI Ultra/, 'signed out again');
+  assert.ok(fs.existsSync(path.join(home, '.quotabridge', 'settings.json')));
+});
+
+test('the browser panel works, and refuses other websites', async (t) => {
+  const { dir, env, closers } = setup(t);
+  const child = spawn(process.execPath, [SCRIPT, 'panel', '--no-open'], { cwd: dir, env });
+  closers.push(() => new Promise((done) => { child.once('exit', done); child.kill(); }));
+  let out = '';
+  const url = await new Promise((resolve) => child.stdout.on('data', (d) => { out += d; const m = /http:\/\/127\.0\.0\.1:\d+/.exec(out); if (m) resolve(m[0]); }));
+  const page = await (await fetch(url)).text();
+  const key = /Panel': '([0-9a-f]{64})'/.exec(page)[1];
+  const call = (headers) => fetch(`${url}/call`, { method: 'POST', headers, body: JSON.stringify({ name: 'panel_state', arguments: {} }) });
+  const ok = await call({ 'X-Quotabridge-Panel': key, Origin: url });
+  assert.ok((await ok.text()).includes(JSON.stringify(dir).slice(1, -1).slice(-10)));
+  assert.equal((await call({ Origin: url })).status, 403);
+  assert.equal((await call({ 'X-Quotabridge-Panel': key, Origin: 'https://evil.test' })).status, 403);
+  const status = await new Promise((resolve) => require('http').get(url, { headers: { Host: 'evil.test' } }, (res) => { res.resume(); resolve(res.statusCode); }));
+  assert.equal(status, 403, 'a foreign name for this computer is refused');
+});
+
 test('a plan that keeps refusing is left quickly', (t) => {
   const retry = (attempt, retryAfterMs) => JSON.stringify({ type: 'retry', attempt, error: { message: 'high demand', retryAfterMs } });
   assert.equal(tooBusy(retry(1, 2000)), '');
@@ -259,7 +290,7 @@ test('setup asks before each change, and only checks without a terminal', (t) =>
   assert.match(run(['setup']).stdout, /Only checking/);
   const res = run(['setup'], { env: { QUOTABRIDGE_SETUP_PIPE: '1' }, input: '\nnone\ny\n' });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /\[missing\] Antigravity[^]*Needs OpenCode[^]*Nothing was added[^]*the name is quotabridge[^]*It works/);
+  assert.match(res.stdout, /\[optional\] Antigravity[^]*cli\/install[^]*need OpenCode[^]*Nothing was added[^]*the name is quotabridge[^]*It works/);
   assert.ok(!fs.existsSync(path.join(home, '.agents')));
   assert.equal(run(['setup', '--yolo']).status, 2);
 });

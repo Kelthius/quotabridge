@@ -95,3 +95,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - `--for` sends searches and logs to a quick model, and reviews, edits, analysis, and design to strong ones. A task can also be copied into Gemini web and its answer pasted back.
 11. **Guided Setup and Google AI Studio (`setup.js`, `delegate.js`):**
    - `setup` checks the installed apps, adds the skill, and runs a test. A free Google API key can do searches and logs, after a check that it costs nothing. A plan that keeps refusing requests is left within seconds.
+12. **Panel in the Browser and Google AI Ultra (`panel.js`, `delegate.js`, `setup.js`):**
+   - `panel` opens the Antigravity panel in a normal browser, on this computer only, with a secret per start and a sandboxed frame. The panel has the colours of the dashboard, and the dashboard shows the local address when there is no tunnel. Ultra members can add their extra allowance in OpenCode.

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 508" role="img" aria-labelledby="t">
+  <title id="t">One Google plan has several separate limits: Antigravity Gemini, Antigravity Claude and GPT, Gemini web, and Google AI Studio on Pro and Ultra. Ultra also has an extra allowance in OpenCode.</title>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".55" stop-color="#f59e0b"/><stop offset="1" stop-color="#d9480f"/></linearGradient><radialGradient id="b" cx=".5" cy="0" r=".8"><stop offset="0" stop-color="#2a1608"/><stop offset="1" stop-color="#0d0c0a"/></radialGradient></defs>
+  <style>
+    .dot { fill: none; stroke-width: 11; stroke-linecap: round; stroke-dasharray: 0 300; opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .bar { transform-box: fill-box; transform-origin: left; animation: 20s ease-in-out infinite; }
+      .b0 { animation-name: b0; } @keyframes b0 { 0%, 6% { transform: scaleX(1); } 20%, 94% { transform: scaleX(.06); } 100% { transform: scaleX(1); } }
+      .b1 { animation-name: b1; } @keyframes b1 { 0%, 22% { transform: scaleX(1); } 36%, 94% { transform: scaleX(.06); } 100% { transform: scaleX(1); } }
+      .b2 { animation-name: b2; } @keyframes b2 { 0%, 38% { transform: scaleX(1); } 52%, 94% { transform: scaleX(.06); } 100% { transform: scaleX(1); } }
+      .b3 { animation-name: b3; } @keyframes b3 { 0%, 54% { transform: scaleX(1); } 68%, 94% { transform: scaleX(.06); } 100% { transform: scaleX(1); } }
+      .b4 { animation-name: b4; } @keyframes b4 { 0%, 70% { transform: scaleX(1); } 84%, 94% { transform: scaleX(.06); } 100% { transform: scaleX(1); } }
+    }
+  </style>
+  <rect width="1200" height="508" rx="16" fill="url(#b)"/>
+  <g font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif">
+    <text x="48" y="58" font-size="25" font-weight="600" fill="#f5f0eb">One Google plan, several separate limits</text>
+    <g font-size="17" font-weight="600" fill="#a3968a"><text x="790" y="58">How it is used</text><text x="1040" y="58" text-anchor="middle">Pro</text><text x="1118" y="58" text-anchor="middle">Ultra</text></g>
+    <rect x="32" y="82" width="1136" height="62" rx="10" fill="#151311" stroke="#2f2923"/>
+    <text x="52" y="109" font-size="19" fill="#f5f0eb">Antigravity: Gemini models</text><text x="52" y="131" font-size="15" fill="#a3968a">your main work</text>
+    <rect x="430" y="108" width="310" height="10" rx="5" fill="#2f2923"/><rect class="bar b0" x="430" y="108" width="310" height="10" rx="5" fill="#f59e0b"/>
+    <text x="790" y="119" font-size="16" fill="#f59e0b">automatic</text>
+    <path d="M1031 113 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M1109 113 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="156" width="1136" height="62" rx="10" fill="#151311" stroke="#2f2923"/>
+    <text x="52" y="183" font-size="19" fill="#f5f0eb">Antigravity: Claude and GPT models</text><text x="52" y="205" font-size="15" fill="#a3968a">reviews and edits</text>
+    <rect x="430" y="182" width="310" height="10" rx="5" fill="#2f2923"/><rect class="bar b1" x="430" y="182" width="310" height="10" rx="5" fill="#f59e0b"/>
+    <text x="790" y="193" font-size="16" fill="#f59e0b">automatic</text>
+    <path d="M1031 187 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M1109 187 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="230" width="1136" height="62" rx="10" fill="#151311" stroke="#2f2923"/>
+    <text x="52" y="257" font-size="19" fill="#f5f0eb">Gemini web</text><text x="52" y="279" font-size="15" fill="#a3968a">long reading, questions, plans</text>
+    <rect x="430" y="256" width="310" height="10" rx="5" fill="#2f2923"/><rect class="bar b2" x="430" y="256" width="310" height="10" rx="5" fill="#7dd3fc"/>
+    <text x="790" y="267" font-size="16" fill="#7dd3fc">copy and paste</text>
+    <path d="M1031 261 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M1109 261 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="304" width="1136" height="62" rx="10" fill="#151311" stroke="#2f2923"/>
+    <text x="52" y="331" font-size="19" fill="#f5f0eb">Google AI Studio, free key</text><text x="52" y="353" font-size="15" fill="#a3968a">searches and logs</text>
+    <rect x="430" y="330" width="310" height="10" rx="5" fill="#2f2923"/><rect class="bar b3" x="430" y="330" width="310" height="10" rx="5" fill="#f59e0b"/>
+    <text x="790" y="341" font-size="16" fill="#f59e0b">automatic, with OpenCode</text>
+    <path d="M1031 335 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M1109 335 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="32" y="378" width="1136" height="62" rx="10" fill="#151311" stroke="#2f2923"/>
+    <text x="52" y="405" font-size="19" fill="#f5f0eb">AI Ultra extra allowance</text><text x="52" y="427" font-size="15" fill="#a3968a">trial until 9 January 2027</text>
+    <rect x="430" y="404" width="310" height="10" rx="5" fill="#2f2923"/><rect class="bar b4" x="430" y="404" width="310" height="10" rx="5" fill="#f59e0b"/>
+    <text x="790" y="415" font-size="16" fill="#f59e0b">automatic, with OpenCode</text>
+    <path d="M1032 409 h16" stroke="#6f6255" stroke-width="4" stroke-linecap="round"/><path d="M1109 409 l7 7 l13 -14" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="600" y="482" font-size="16" fill="#a3968a" text-anchor="middle">The bars only illustrate the idea: when one is used up, the others are still there.</text>
+  </g>
+</svg>

@@ -5801,7 +5801,7 @@ async function tick(){
     }
 
     const displayedEndpoint = d.includeTokenInLink ? d.mcpUrl : d.mcpBaseUrl;
-    document.getElementById('mcpUrl').value = displayedEndpoint || '(tunnel starting...)';
+    document.getElementById('mcpUrl').value = displayedEndpoint || (d.tunnelMode === 'none' ? location.origin + '/mcp' : '(tunnel starting...)');
     const lmUrl = document.getElementById('linkModeUrlOnly'), lmTok = document.getElementById('linkModeWithToken');
     if (lmUrl && lmTok) {
       lmUrl.classList.toggle('active', !d.includeTokenInLink);

@@ -12,8 +12,8 @@ const core = require('./delegate');
 
 const IS_WIN = process.platform === 'win32';
 const APPS = [
-  { bin: 'agy', name: 'Antigravity', use: 'your Google plan: Gemini, Claude, and GPT models', get: 'https://antigravity.google/download', login: 'agy' },
-  { bin: 'opencode', name: 'OpenCode', use: 'free Google AI Studio models, and an OpenCode Go plan if you have one', get: 'https://opencode.ai/download', login: 'opencode auth login' },
+  { bin: 'agy', name: 'Antigravity', use: 'your Google plan: Gemini, Claude, and GPT models', get: `in a terminal, run  ${IS_WIN ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'}\n           (the "agy" command; the desktop app does not replace it. https://antigravity.google/docs/cli)`, login: 'agy' },
+  { bin: 'opencode', name: 'OpenCode', use: 'free; needed for Google AI Studio, the AI Ultra extra, and OpenCode Go', get: 'https://opencode.ai/download', login: 'opencode auth login' },
   { bin: 'codex', name: 'Codex', use: 'your ChatGPT plan', get: 'https://learn.chatgpt.com/docs/codex/cli', login: 'codex login' },
   { bin: 'claude', name: 'Claude Code', use: 'your Claude plan', get: 'https://code.claude.com/docs/en/setup', login: 'claude auth login' }
 ];
@@ -60,9 +60,9 @@ const step = (n, title) => say('', `${n}. ${title}`, '-'.repeat(title.length + 3
 async function showApps() {
   const states = await Promise.all(APPS.map(appState));
   APPS.forEach((app, i) => {
-    const label = { ready: '[ok]     ', 'signed out': '[sign in]', missing: '[missing]' }[states[i]];
+    const label = { ready: '[ok]      ', 'signed out': '[sign in] ', missing: '[optional]' }[states[i]];
     say(`${label} ${app.name.padEnd(12)} ${app.use}`);
-    if (states[i] === 'missing') say(`           Get it: ${app.get}`);
+    if (states[i] === 'missing') say(`           Not installed. Get it: ${app.get}`);
     if (states[i] === 'signed out') say(`           Open a terminal, run "${app.login}", and sign in`);
   });
   return Object.fromEntries(APPS.map((app, i) => [app.bin, states[i]]));
@@ -98,6 +98,28 @@ async function setUpStudio(yes) {
   say('[ok]      Turned on. Only a fingerprint of the key was saved, not the key.');
 }
 
+/** The extra allowance for AI Ultra members. You sign in to OpenCode yourself, in another window. */
+async function setUpUltra(yes, question) {
+  if (Date.now() > Date.UTC(2027, 0, 10)) say('Google planned this trial until 9 January 2027. It may have ended.');
+  if (!await yes('Do you pay for Google AI Ultra yourself? (AI Pro and family members cannot use this)', false)) return;
+  let state = core.ultraState(await core.openCodeAccounts());
+  while (!state.ready && !(await core.openCodeAccounts()).ultra) {
+    say('', 'In a new terminal, run:  opencode auth login google-ai-plan', 'Sign in with the Google account that has Ultra. The page must name OpenCode.');
+    if ((await question('Press Enter when it is done, or type "skip": ')).toLowerCase() === 'skip') return;
+  }
+  state = core.ultraState(await core.openCodeAccounts());
+  if (state.ready) { say(`[ok]      ${state.note}`); return; }
+  say('', 'Good to know:',
+    '- It is a separate monthly allowance. It does not touch your Gemini app or Antigravity limits.',
+    '- Google may use what you send to improve its products, and people may read it. No confidential projects.',
+    '- Google allows it in OpenCode itself. QuotaBridge starts the real OpenCode, but Google does not say',
+    '  whether another program may start it. The worst it mentions is losing this extra for good.',
+    '- Google asks you to sign in again every 7 days.', '');
+  if (!await yes('Let QuotaBridge use it through OpenCode?', false)) return;
+  core.saveSettings({ ultra: true });
+  say('[ok]      Turned on.');
+}
+
 async function setup(args) {
   if (args.some(a => a !== '--check')) throw new core.UsageError('setup only knows --check');
   const check = args.includes('--check') || !process.stdin.isTTY && !process.env.QUOTABRIDGE_SETUP_PIPE;
@@ -106,7 +128,8 @@ async function setup(args) {
   if (check) {
     say('');
     const states = await showApps();
-    say('', `Google AI Studio: ${states.opencode === 'missing' ? 'needs OpenCode' : core.aiStudioState().note}`);
+    const missing = states.opencode === 'missing' && 'needs OpenCode';
+    say('', `Google AI Studio: ${missing || core.aiStudioState().note}`, `AI Ultra extra:   ${missing || core.ultraState(await core.openCodeAccounts()).note}`);
     if (!process.stdin.isTTY && !args.includes('--check')) say('', 'For the guided version, run this in a terminal window.');
     return Object.values(states).includes('ready') ? 0 : 1;
   }
@@ -130,16 +153,21 @@ async function setup(args) {
   try {
     step(1, 'Your AI apps');
     let states = await showApps();
-    while (Object.values(states).some(s => s !== 'ready')) {
+    say('', 'One app is enough. With a Google plan, that is Antigravity.');
+    while (states.agy !== 'ready' || Object.values(states).includes('signed out')) {
       const answer = await question('\nInstall or sign in to what you want, then type "r" to check again. Enter continues: ');
       if (answer.toLowerCase() !== 'r') break;
       states = await showApps();
     }
     if (!Object.values(states).includes('ready')) { say('', 'At least one app must be ready. Install one, then run this again.'); return 1; }
 
-    step(2, 'Google AI Studio (free, optional)');
-    if (states.opencode === 'ready') await setUpStudio(yes);
-    else say('Needs OpenCode, which is free: https://opencode.ai/download', 'Skipped for now. Run this setup again afterwards.');
+    step(2, 'More from Google (optional)');
+    if (states.opencode === 'ready') {
+      say('Google AI Studio: free models for searches and logs');
+      await setUpStudio(yes);
+      say('', 'Google AI Ultra: an extra monthly allowance');
+      await setUpUltra(yes, question);
+    } else say('Skipped: the free Google AI Studio models and the AI Ultra extra need OpenCode, which is free.', 'You can add them later: https://opencode.ai/download, then run this setup again.');
 
     step(3, 'Add "/delegate" to the app you work in');
     const choices = [['agy', 'antigravity'], ['claude', 'claude'], ['codex', 'codex'], ['opencode', 'opencode']].filter(([bin]) => states[bin] === 'ready').map(([, app]) => app);
@@ -156,7 +184,7 @@ async function setup(args) {
 
     const script = path.join(__dirname, 'quotabridge.js');
     say('', 'Done. Next:', ...(choices.includes(picked) ? [`- Restart ${picked === 'antigravity' ? 'Antigravity' : 'the app'}, then type: /delegate find every place that reads the config file`] : []),
-      `- See what is left: node "${script}" quota`, '- Use Gemini web too: docs/DELEGATION.md, part C');
+      '- See your quota, and use your Gemini web quota too. Open the panel:', `  node "${script}" panel "path to your project"`);
     return 0;
   } finally { rl.close(); }
 }

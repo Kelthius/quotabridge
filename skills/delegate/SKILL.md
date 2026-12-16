@@ -36,7 +36,7 @@ Find every caller of parseConfig under src/. Table only.
 
    - `--for` picks the plan and model: `search` to find, list, or summarize; `review` to look for bugs; `think` for hard analysis or a plan; `edit` for code changes; `design` for how a page looks. When unsure, leave it out: you then get a strong model.
    - Add `--write` only when the user wants files changed. Run one `--write` task at a time, and do not edit files yourself meanwhile.
-   - Use `--to gemini`, `--to agy-claude`, `--to codex`, `--to opencode`, `--to aistudio` (searches and logs only), or `--to claude` when the user names one.
+   - Use `--to gemini`, `--to agy-claude`, `--to codex`, `--to opencode`, `--to aistudio` (searches and logs only), `--to ultra` (AI Ultra extra, only if set up), or `--to claude` when the user names one.
    - Allow up to 15 minutes; use a background command if your shell stops earlier.
    - If this app sandboxes commands, the worker needs network access and its own login. Request permission for it.
 

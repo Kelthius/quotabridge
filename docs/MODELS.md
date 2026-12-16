@@ -11,7 +11,7 @@
 | `edit` | Change code | Codex: GPT-6.2 Sol | Antigravity, then OpenCode: GLM-5.3 |
 | `design` | How a page looks | Codex: GPT-6.3 Astra | Antigravity, then OpenCode: Qwen4 Max |
 
-In Antigravity, the Gemini group uses Gemini 4 Neon (Hydrogen for `search` and `log`), and the Claude group uses Claude Opus 5.5 (Sonnet 5.5 for `search` and `log`).
+The AI Ultra extra uses Gemini 4 Neon (Hydrogen for `search` and `log`) and comes after OpenCode Go for quick work, and among the strong plans for the rest. In Antigravity, the Gemini group uses Gemini 4 Neon (Hydrogen for `search` and `log`), and the Claude group uses Claude Opus 5.5 (Sonnet 5.5 for `search` and `log`).
 
 Codex and the two Antigravity groups are all strong, so among them the one with quota to spare goes first. OpenCode never moves ahead of them for demanding work, however much quota it has left. Claude Code goes last and uses its own default model.
 

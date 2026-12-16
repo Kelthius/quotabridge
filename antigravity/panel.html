@@ -5,43 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuotaBridge</title>
 <style>
-  /* The host's theme variables win; the fallbacks keep the panel readable without them. */
+  /* Same colours as dashboard/style.css, so both parts of QuotaBridge look alike. */
   :root {
     color-scheme: light dark;
-    --bg: var(--color-background-primary, light-dark(#ffffff, #1b1c1f));
-    --surface: var(--color-background-secondary, light-dark(#f5f6f7, #25272b));
-    --text: var(--color-text-primary, light-dark(#1d1f23, #e9eaec));
-    --muted: var(--color-text-secondary, light-dark(#5b616b, #a6abb4));
-    --line: var(--color-border-primary, light-dark(#d9dce1, #3a3d43));
-    --ok: var(--color-text-success, light-dark(#1a7f4b, #6cc794));
-    --warn: var(--color-text-warning, light-dark(#8f5a00, #e6ad55));
-    --bad: var(--color-text-danger, light-dark(#b3261e, #f28b82));
-    --accent: light-dark(#1f5fbf, #8ab4f8);
-    --on-accent: light-dark(#ffffff, #10213d);
+    --bg: light-dark(#faf7f2, #0d0c0a);
+    --surface: light-dark(#ffffff, #151311);
+    --field: light-dark(#f5f0e8, #100f0d);
+    --text: light-dark(#1d1916, #f5f0eb);
+    --muted: light-dark(#6f6255, #a3968a);
+    --line: light-dark(#e0d6c9, #2f2923);
+    --ok: light-dark(#15803d, #4ade80);
+    --warn: light-dark(#a15c07, #f59e0b);
+    --bad: light-dark(#c62222, #fca5a5);
+    --accent: light-dark(#c2410c, #f59e0b);
+    --glow: light-dark(rgba(234, 88, 12, .07), rgba(234, 88, 12, .13));
     --sans: var(--font-sans, system-ui, "Segoe UI", sans-serif);
     --mono: var(--font-mono, ui-monospace, Consolas, monospace);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
-  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 70% 320px at 50% -60px, var(--glow), transparent 75%) no-repeat var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 32px; }
+  h1 { font: 700 30px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 0 0 4px;
+    color: transparent; background: linear-gradient(180deg, light-dark(#d9480f, #fde68a) 10%, light-dark(#b93c0a, #f59e0b) 55%, light-dark(#7c1d05, #d9480f) 95%); -webkit-background-clip: text; background-clip: text; }
+  .tagline { text-align: center; color: var(--muted); margin: 0 0 20px; }
   h2 { font-size: 14px; font-weight: 600; margin: 0; }
-  section { margin-top: 24px; }
+  section, .box { margin-top: 16px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   button, select, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; padding: 5px 12px; }
-  button:hover:not(:disabled) { background: var(--surface); }
+  button:hover:not(:disabled) { background: var(--field); border-color: var(--accent); }
   button:disabled { opacity: .55; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+  button.primary { background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: transparent; color: #1a0d04; font-weight: 600; padding: 7px 16px; }
+  button.primary:hover:not(:disabled) { background: linear-gradient(135deg, #fbbf24, #f97316); border-color: transparent; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  select, input[type=text], textarea { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  select, input[type=text], textarea { width: 100%; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
   textarea { min-height: 92px; resize: vertical; display: block; }
   label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
   .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
   .bad { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); }
 
   .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-  .plan { background: var(--surface); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .plan { background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
   .plan b { display: block; }
   .limit { margin-top: 8px; font-size: 12px; }
   .limit div { display: flex; justify-content: space-between; gap: 8px; }
@@ -53,22 +57,24 @@
   .row > .grow { flex: 1 1 200px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 
-  ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  li { border-bottom: 1px solid var(--line); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li + li { border-top: 1px solid var(--line); }
   .task { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 10px 4px; }
   .task .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task .meta { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
   .detail { padding: 0 4px 14px; }
   .detail h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
-  pre { margin: 0; padding: 10px 12px; background: var(--surface); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
+  pre { margin: 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
+  <h1>QuotaBridge</h1>
+  <p class="tagline">Use all the AI plans you already pay for.</p>
   <p id="problem" class="bad" role="alert" hidden></p>
 
-  <div>
+  <div class="box">
     <label class="field" for="folder">Project folder</label>
     <select id="folder"></select>
     <div id="otherRow" class="row" hidden>
@@ -80,6 +86,7 @@
   <section>
     <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
     <div id="plans" class="plans"><p class="note">Reading quota…</p></div>
+    <p id="off" class="note"></p>
   </section>
 
   <section>
@@ -119,7 +126,7 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', aistudio: 'Google AI Studio', claude: 'Claude Code', web: 'Gemini web' };
+const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', aistudio: 'Google AI Studio', ultra: 'AI Ultra extra', claude: 'Claude Code', web: 'Gemini web' };
 const STATES = {
   running: ['Working…', ''], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
   cancelled: ['Stopped', 'warn'], web: ['Waiting for your copy and paste', 'warn']
@@ -150,7 +157,7 @@ function applyTheme(context) {
   const root = document.documentElement.style;
   if (context?.theme === 'light' || context?.theme === 'dark') root.colorScheme = context.theme;
   for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
-    if (name.startsWith('--') && typeof value === 'string') root.setProperty(name, value);
+    if (name.startsWith('--font') && typeof value === 'string') root.setProperty(name, value);
   }
 }
 async function call(name, args = {}) {
@@ -175,7 +182,9 @@ const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocale
 let orders = {};
 function drawQuota({ workers, orders: byKind }) {
   orders = byKind;
-  $('plans').replaceChildren(...workers.map(w => {
+  const off = workers.filter(w => !w.installed).map(w => PLAN_NAMES[w.name] || w.name);
+  $('off').textContent = off.length ? `Not connected: ${off.join(', ')}. To add one, run "node quotabridge.js setup".` : '';
+  $('plans').replaceChildren(...workers.filter(w => w.installed).map(w => {
     const card = el('div', { className: 'plan' }, el('b', { textContent: PLAN_NAMES[w.name] || w.name }));
     if (w.note) card.append(el('span', { className: 'note', textContent: `${w.note}.` }));
     for (const l of w.limits) {
@@ -428,7 +437,7 @@ $('form').onsubmit = e => {
 
 showKind();
 (async () => {
-  if (window.parent === window) return showProblem('This page only works inside Antigravity.');
+  if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
       protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0' }, appCapabilities: {}

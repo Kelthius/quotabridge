@@ -46,6 +46,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of the
 | `codex` | Codex CLI | `codex` | ChatGPT plan |
 | `opencode` | OpenCode 2 or newer | `opencode` | OpenCode Go plan |
 | `aistudio` | OpenCode 2 or newer | `opencode` | Google AI Studio, with your API key |
+| `ultra` | OpenCode 2 or newer | `opencode` | Extra allowance of Google AI Ultra |
 | `claude` | Claude Code | `claude` | Claude plan |
 
 Then check what is ready. Use the full path to your copy of this repository:
@@ -80,6 +81,16 @@ Google offers some Gemini models for free through an API key. QuotaBridge uses t
 - On the free tier, Google [may use what you send to improve its products, and people may read it](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, the stricter rules for paid use apply. Do not use it for confidential projects.
 - The free models are sometimes overloaded. QuotaBridge then moves on to the next plan.
 
+#### Google AI Ultra extra
+
+Until 9 January 2027, Google gives AI Ultra members an [extra monthly allowance](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) for Gemini 4 in a few apps, including OpenCode. It does not touch the limits of the Gemini app or Antigravity.
+
+- Only for the person who pays for Ultra. AI Pro and family members cannot use it.
+- Run `opencode auth login google-ai-plan`, sign in, then run `setup` and agree. Google asks you to sign in again every 7 days.
+- Google may use what you send to improve its products, and people may read it. Do not use it for confidential projects.
+- Google allows it only inside the listed apps and warns that other apps, unofficial plugins, or proxies may cost you this extra for good. QuotaBridge starts the real OpenCode and never touches the login, but Google does not say whether another program may start it. That is why it stays off until you agree.
+- We could not test this with a real Ultra plan yet. Tell us if it fails.
+
 ### 2. Let your AI assistant do it
 
 Install the skill into the app you work in most:
@@ -93,6 +104,14 @@ Start a new session in that app and ask in plain words:
 > Delegate this: find every place that reads the config file and list which ones ignore errors.
 
 In Claude Code, `/delegate` followed by the task is the surest way, because "delegate" can also mean its own subagents, which use the same quota. The assistant writes the brief, runs it on another plan, and checks the answer. It may ask you to allow the command. To remove the skill, delete the folder shown by `install`. If you move this repository, run `install` again.
+
+### Panel in the browser
+
+```bash
+node /path/to/quotabridge/quotabridge.js panel /path/to/your/project
+```
+
+It is the same panel as in Antigravity, for everyone else. Only this computer can open it, and other websites cannot use it. Press Ctrl+C in the terminal to close it; add `--no-open` to open the address yourself.
 
 ### Antigravity panel
 
@@ -158,7 +177,7 @@ All 7 file references exist. Whether the statements are right is for you to chec
 ### How `auto` chooses
 
 1. It skips apps that are not installed, and Antigravity groups or an OpenCode Go plan with less than 5% left.
-2. For `search` and `log` it starts with OpenCode Go, then Google AI Studio, which have quick and cheap models. For everything else it starts with the strong plans: Codex and the two Antigravity groups. [The models and the reasons](MODELS.md)
+2. For `search` and `log` it starts with OpenCode Go, then the AI Ultra extra, then Google AI Studio, which have quick and cheap models. For everything else it starts with the strong plans: Codex, the AI Ultra extra, and the two Antigravity groups. [The models and the reasons](MODELS.md)
 3. Among those strong plans, an Antigravity group with **more quota left than time left** until its weekly reset goes first, because that quota would expire unused. Then Codex, then groups that are being used up too fast.
 4. Claude Code goes last, and is skipped when the request comes from Claude Code.
 5. If a worker fails without changing files, the next one is tried. If it changed files first, the tool stops so you can look.
@@ -221,7 +240,7 @@ Your other assistant can read that short answer instead of all the files. If the
 
 Use this to spend the limits of the Gemini app instead of those of Antigravity. It suits questions, reviews, and plans about files you can name.
 
-**In the Antigravity panel:** choose **Gemini web** as the plan and prepare the task. Press **Copy task** and **Open Gemini**, paste, then copy Gemini's answer into the field below and save it. In a chat, the assistant may offer this itself for long reading tasks. Tell it when you have saved the answer.
+**In the panel,** in Antigravity or the browser: choose **Gemini web** as the plan and prepare the task. Press **Copy task** and **Open Gemini**, paste, then copy Gemini's answer into the field below and save it. In a chat, the assistant may offer this itself for long reading tasks. Tell it when you have saved the answer.
 
 **In a terminal:**
 
@@ -257,7 +276,7 @@ Nothing opens or fills in the website for you, on purpose: see [Stay within the 
 |---|---|
 | The panel is missing in Antigravity | Update the desktop app to 2.34 or newer, restart it, and check that the plugin is enabled |
 | `Interrupted` in the panel | Antigravity or the computer was closed while the task ran. Start it again |
-| `not installed` | Open a new terminal. If `agy`, `codex`, `opencode`, or `claude` does not start there, install it |
+| `not installed` | Open a new terminal. If `agy`, `codex`, `opencode`, or `claude` does not start there, install it. The Antigravity desktop app does not replace [`agy`](https://antigravity.google/docs/cli) |
 | `quota could not be read` | Run `agy` once and sign in |
 | `a tool required the "command" permission` | Antigravity blocks shell commands when nobody can approve them. Reword the task so it only needs files, or use `--to codex` |
 | `No OpenCode Go models found` | Run `opencode auth login` and choose OpenCode Go |
