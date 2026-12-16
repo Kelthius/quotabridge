@@ -81,7 +81,7 @@ This opens a public address to your project, protected by your approval. It chan
 | A plan is missing or "signed out" | Run `node quotabridge.js setup --check`. It names the command to sign in |
 | OpenCode shows "update" | Run `opencode upgrade`. QuotaBridge needs version 2 |
 | The panel in Antigravity looks old | `setup --check` compares the versions. Run `node quotabridge.js install antigravity` and restart Antigravity |
-| A task failed | Open it to read the reason. **Write it into the form again** lets you try another plan |
+| A task failed | Open it to read the reason. **Reuse task** fills in the form again, so you can choose another plan. Nothing starts until you press **Start task** |
 | "Could not check what is left" | You can still start a task. Press **Refresh** later |
 
 ### How do I close, update, or remove it?

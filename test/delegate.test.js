@@ -864,6 +864,35 @@ test('the panel always gets the tasks that are under way, however old they are',
   assert.equal((await fresh.call('panel_state')).structuredContent.tasks[0].id, web);
 });
 
+test('a task remembers what was filled in, and nothing it can read again elsewhere', async (t) => {
+  const project = setup(t, `answer('ok');`);
+  const { dir } = project;
+  const plugin = await connectAs(project, [dir]);
+  const git = (...args) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir }).status, 0, args.join(' '));
+  git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x', '--allow-empty');
+  fs.writeFileSync(path.join(dir, 'new.js'), 'let unique_content_of_the_change = 1;');
+  fs.writeFileSync(path.join(dir, 'build.log'), 'Error: unique_content_of_the_log');
+  const start = async (tool, args) => {
+    const { id } = (await plugin.call(tool, args)).structuredContent.task;
+    const status = fs.readFileSync(path.join(dir, '.delegate', id, 'status.json'), 'utf8');
+    assert.doesNotMatch(status, /unique_content/);
+    return [JSON.parse(status).form, (await plugin.call('panel_form', { id })).structuredContent, JSON.parse(status).state];
+  };
+  let [form, read, state] = await start('delegate_task', { task: 'first line\nsecond', kind: 'search', worker: 'codex' });
+  assert.deepEqual([form, state], [{ source: 'task', worker: 'codex', kind: 'search' }, 'done'], 'kept while the worker writes its own news');
+  assert.deepEqual([read.text, read.missing], ['first line\nsecond', []]);
+  [form] = await start('delegate_review', { focus: 'the cart', worker: 'auto' });
+  assert.deepEqual(form, { source: 'review', worker: 'auto', kind: 'review', text: 'the cart' });
+  [form, read] = await start('delegate_log', { log: 'build.log', question: 'why?', worker: 'codex' });
+  assert.deepEqual([form, read.text, read.log], [{ source: 'log', worker: 'codex', kind: 'log', text: 'why?', log: 'build.log' }, 'why?', 'build.log']);
+  [form, read] = await start('panel_web', { source: 'task', kind: 'think', task: 'x', files: ['new.js'] });
+  assert.deepEqual([form, read.files], [{ source: 'task', worker: 'web', kind: 'think', files: ['new.js'] }, ['new.js']]);
+  // Whatever a damaged or foreign record says, only plain values come back.
+  const odd = record(dir, 9, { state: 'failed', form: { source: 'log', text: { a: 1 }, log: ['x'], files: 'y', worker: 5 } });
+  read = (await plugin.call('panel_form', { id: odd })).structuredContent;
+  assert.deepEqual(read, { source: 'log', kind: '', text: '', missing: [] });
+});
+
 test('a worker that writes endlessly does not fill the memory, and a noisy one still answers', async (t) => {
   const { dir } = setup(t);
   const node = (code, opts) => runProcess(process.execPath, ['-e', code], { cwd: dir, timeoutMs: 60000, ...opts });

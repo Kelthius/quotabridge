@@ -1183,6 +1183,17 @@ function reachOf(d){
   return { badge: 'PUBLIC ADDRESS', text: 'Public address, protected by sign-in', tone: 'info' };
 }
 
+/** Nothing that was true before is claimed any more. */
+function showOffline(){
+  const line = document.getElementById('statusLine');
+  line.textContent = 'SERVER DISCONNECTED';
+  line.closest('.hero-badge').classList.add('offline');
+  document.getElementById('policyLine').textContent = '';
+  const reach = document.getElementById('reachPill');
+  reach.textContent = 'Not connected';
+  reach.className = 'pill';
+}
+
 /** What may run. Blocking the free shell does not block the commands you allowed yourself. */
 function commandsOf(d){
   if (d.readOnly || d.profilesSummary?.activeProfileReadOnly) return 'READ-ONLY, NO COMMANDS';
@@ -1209,8 +1220,9 @@ function restartEffects(d){
 const WINDOWS = ['callDrawer', 'toolDrawer', 'consoleDrawer', 'securityDrawer', 'oauthDrawer', 'presetsDrawer', 'profilesDrawer', 'profileDetailDrawer',
   'introOverlay', 'rotateTokenOverlay', 'revertModalOverlay', 'oauthApprovalOverlay', 'toolApprovalOverlay'];
 const isWindowOpen = el => (el.tagName === 'ASIDE' ? el.classList.contains('open') : getComputedStyle(el).display !== 'none');
+const openWindows = []; // { el, from }: the last one is on top
 function watchWindows(){
-  const open = []; // { el, from }: the last one is on top
+  const open = openWindows;
   const reachable = el => [...el.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter(x => x.tabIndex >= 0 && !x.disabled && x.getClientRects().length);
   const update = () => {
     for (const el of WINDOWS.map(id => document.getElementById(id)).filter(Boolean)) {
@@ -1224,8 +1236,9 @@ function watchWindows(){
         el.focus({ preventScroll: true });
       } else if (!shown && at >= 0) {
         const [{ from }] = open.splice(at, 1);
-        if (open.length) open.at(-1).el.focus({ preventScroll: true });
-        else if (from?.isConnected) from.focus({ preventScroll: true });
+        const below = open.at(-1)?.el;
+        const back = from?.isConnected && from !== document.body && (!below || below.contains(from)) ? from : below;
+        back?.focus({ preventScroll: true });
       }
     }
   };
@@ -1829,12 +1842,12 @@ function syncScrollFades(targetEl){
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
-      const detailDrawer = document.getElementById('profileDetailDrawer');
-      if (detailDrawer && detailDrawer.classList.contains('open')) {
-        closeProfileDetailDrawer();
-        return;
-      }
-      hideToolHoverCard(); hideProfileHoverCard(); closeRevertModal(); closeCallDetail(); closeToolList(); closeConsoleDrawer(); closeSecurityDrawer(); closeOAuthDrawer(); closePresetsDrawer(); closeProfilesDrawer(); closeRotateModal();
+      hideToolHoverCard(); hideProfileHoverCard();
+      // Only the window on top. A question from an AI needs a real answer, so it stays.
+      ({
+        profileDetailDrawer: closeProfileDetailDrawer, profilesDrawer: closeProfilesDrawer, callDrawer: closeCallDetail, toolDrawer: closeToolList, consoleDrawer: closeConsoleDrawer,
+        securityDrawer: closeSecurityDrawer, oauthDrawer: closeOAuthDrawer, presetsDrawer: closePresetsDrawer, revertModalOverlay: closeRevertModal, rotateTokenOverlay: closeRotateModal, introOverlay: closeIntro
+      })[openWindows.at(-1)?.el.id]?.();
     }
   });
   document.addEventListener('mouseover', (e) => {
@@ -2495,9 +2508,9 @@ function buildProfileFabSummaryHtml(d){
     '</div>' +
     '<div class="phc-grid">' +
       '<div class="phc-row"><span class="phc-row-k">Exposed Tools</span><span class="phc-row-v">' + esc(exposedTools) + (totalTools ? (' / ' + esc(totalTools)) : '') + '</span></div>' +
-      '<div class="phc-row"><span class="phc-row-k">Shell Execution</span><span class="phc-row-v" style="color:' + (effShellOn ? 'var(--gold)' : 'var(--muted)') + ';">' + esc(shellNote) + '</span></div>' +
-      '<div class="phc-row"><span class="phc-row-k">Read-Only Mode</span><span class="phc-row-v" style="color:' + (effReadOnly ? '#fcd34d' : 'var(--muted)') + ';">' + esc(roNote) + '</span></div>' +
-      (repls.length ? '<div class="phc-row"><span class="phc-row-k">Active REPLs</span><span class="phc-row-v" style="color:#5eead4;">' + esc(repls.length) + ' running</span></div>' : '') +
+      '<div class="phc-row"><span class="phc-row-k">Shell Execution</span><span class="phc-row-v" style="color:' + (effShellOn ? 'var(--gold-text)' : 'var(--muted)') + ';">' + esc(shellNote) + '</span></div>' +
+      '<div class="phc-row"><span class="phc-row-k">Read-Only Mode</span><span class="phc-row-v" style="color:' + (effReadOnly ? 'var(--info-text)' : 'var(--muted)') + ';">' + esc(roNote) + '</span></div>' +
+      (repls.length ? '<div class="phc-row"><span class="phc-row-k">Active REPLs</span><span class="phc-row-v" style="color:var(--cli-text);">' + esc(repls.length) + ' running</span></div>' : '') +
       (pinnedHere ? '<div class="phc-row"><span class="phc-row-k">Folder Pin</span><span class="phc-row-v">' + esc(folderNameOf(d.project)) + '</span></div>' : '') +
     '</div>' +
     cliHtml +
@@ -3165,7 +3178,7 @@ function renderProfileEditor(){
   if (p.kind === 'csharp') {
     kindSettingsHtml =
       '<div class="sec-section">' +
-        '<div class="sec-title"><span style="color:var(--gold);">C# / .NET Settings</span></div>' +
+        '<div class="sec-title"><span style="color:var(--gold-text);">C# / .NET Settings</span></div>' +
         '<div class="profile-editor-fields">' +
           '<div>' +
             '<label class="profile-field-label" for="profEditDotnetPath">dotnet Executable Path</label>' +
@@ -5813,14 +5826,20 @@ async function tick(){
     const folder = folderNameOf(d.project);
     const effReadOnly = !!d.readOnly || !!d.profilesSummary?.activeProfileReadOnly;
     const effDisableShell = !!d.disableShell || !!d.profilesSummary?.activeProfileShellDisabled;
-    const badgeParts = ['ONLINE', 'v' + (d.version || '?'), folder];
-    badgeParts.push(reachOf(d).badge);
+    const badgeParts = [];
     if (!effReadOnly) badgeParts.push(d.confirmWrites ? 'ASKS BEFORE CHANGES' : 'CHANGES WITHOUT ASKING');
     badgeParts.push(commandsOf(d));
     if (d.protectSecrets === false) badgeParts.push('SECRETS UNGUARDED');
     if (d.skipJail) badgeParts.push('JAIL BYPASSED');
     const statusLine = document.getElementById('statusLine');
-    statusLine.textContent = badgeParts.join(' · ');
+    // A long folder name gets shorter. Who can reach it always stays readable.
+    const line = ['ONLINE', folder, reachOf(d).badge];
+    if (statusLine.textContent !== line.join(' · ')) {
+      statusLine.replaceChildren(...line.map((text, i) => Object.assign(document.createElement('span'), { textContent: (i ? ' · ' : '') + text })));
+    }
+    statusLine.closest('.hero-badge').classList.remove('offline');
+    document.getElementById('policyLine').textContent = badgeParts.join(' · ');
+    document.getElementById('versionText').textContent = 'v' + (d.version || '?');
     statusLine.title = 'Project: ' + d.project;
     statusLine.closest('.hero-badge').title = 'Project: ' + d.project;
     const activeFolder = document.getElementById('activeFolderName');
@@ -6078,9 +6097,7 @@ async function tick(){
     syncScrollFades();
 
   } catch (e) {
-    document.getElementById('statusLine').textContent = 'SERVER DISCONNECTED';
-    const reach = document.getElementById('reachPill');
-    if (reach) { reach.textContent = 'Not connected'; reach.className = 'pill'; }
+    showOffline();
   } finally {
     tickInFlight = false;
     if (tickQueued) {
@@ -6169,8 +6186,7 @@ async function connectDashboardEvents(){
     }
   } catch (e) {
     if (ac.signal.aborted || !dashboardSseActive) return;
-    const statusEl = document.getElementById('statusLine');
-    if (statusEl) statusEl.textContent = 'SERVER DISCONNECTED';
+    showOffline();
   } finally {
     if (dashboardSseAbort === ac) dashboardSseAbort = null;
     if (dashboardSseActive && !ac.signal.aborted) scheduleDashboardEventsReconnect();

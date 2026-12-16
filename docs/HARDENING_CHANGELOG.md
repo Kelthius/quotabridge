@@ -148,3 +148,12 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - The quota shows when it was read. It is read again after a reset, after a task, and when you come back. Old numbers are marked and no longer switch "Start" off.
    - Going to another project and back while a task starts no longer empties the form.
    - The dashboard says "free shell blocked" instead of "shell off", because commands you allowed can still run, and shows what each restart does. It fits a phone, also with a long folder name.
+24. **`1.0.0-beta.6`, a Clearer Panel and Dashboard:**
+   - The panel starts with the project and a short comparison of what is left. "Nothing left" and "under 1%" are different, and a plan that Automatic skips says so.
+   - The Gemini steps are numbered, with the notices about your data and your clipboard before the first one.
+   - The task list has filters with counts, a search, and "Show older tasks". Work under way is never hidden without a hint.
+   - "Reuse task" fills in the form again for every kind of task, with the plan you chose. It starts nothing and says what is missing.
+   - "View task" goes to the task you just started, also from another project. Text you select or type stays when the list changes.
+   - "Delete finished tasks" no longer blocks the panel in projects with thousands of tasks. Such a project needs some seconds in the background until all older tasks are counted.
+   - The dashboard shows the address and the workspace first. The address service, a new token, and restarting are behind one line. Escape closes only the window on top, and never a question from an AI.
+   - The light theme of the dashboard is readable: its text has a contrast of at least 4.5 : 1, as in the dark one.

@@ -24,7 +24,7 @@
     --mono: var(--font-mono, ui-monospace, Consolas, monospace);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 70% 320px at 50% -60px, var(--glow), transparent 75%) no-repeat var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 70% 320px at 50% -60px, var(--glow), transparent 75%) no-repeat var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
   main { max-width: 860px; margin: 0 auto; padding: 16px 16px 32px; }
   .target { margin: 10px 0 0; overflow-wrap: anywhere; }
   .steps { margin: 12px 0; padding-left: 22px; }
@@ -34,7 +34,8 @@
   h1 { font: 700 22px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 0 0 4px;
     color: transparent; background: linear-gradient(180deg, light-dark(#d9480f, #fde68a) 10%, light-dark(#b93c0a, #f59e0b) 55%, light-dark(#7c1d05, #d9480f) 95%); -webkit-background-clip: text; background-clip: text; }
   .tagline { text-align: center; color: var(--muted); margin: 0 0 12px; }
-  h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  h2 { font-size: 16px; font-weight: 600; margin: 0; }
+  h2.sub { font-size: 14px; }
   section, .box { margin-top: 16px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   button, select, input, textarea { font: inherit; color: inherit; }
@@ -44,16 +45,16 @@
   button.primary { background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: transparent; color: #1a0d04; font-weight: 600; padding: 7px 16px; }
   button.primary:hover:not(:disabled) { background: linear-gradient(135deg, #fbbf24, #f97316); border-color: transparent; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  select, input[type=text], textarea { width: 100%; background: var(--field); border: 1px solid var(--edge); border-radius: 6px; padding: 7px 9px; }
+  select, input[type=text], input[type=search], textarea { width: 100%; background: var(--field); border: 1px solid var(--edge); border-radius: 6px; padding: 7px 9px; }
   textarea { min-height: 92px; resize: vertical; display: block; }
-  label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  .note { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .note { overflow-wrap: anywhere; color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   .bad { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); }
 
   .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
   .plan { background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
   .plan b { display: block; }
-  .limit { margin-top: 8px; font-size: 12px; }
+  .limit { margin-top: 8px; font-size: 13px; }
   .limit div { display: flex; justify-content: space-between; gap: 8px; }
   .limit .reset { color: var(--muted); }
   meter { width: 100%; height: 8px; display: block; margin: 3px 0; }
@@ -67,21 +68,44 @@
   li + li { border-top: 1px solid var(--line); }
   .task { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 10px 4px; }
   .task .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .task .meta { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-  @media (max-width: 480px) { .task { grid-template-columns: 1fr; } .task .title { white-space: normal; } }
+  .task[aria-expanded=true] .title { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+  .task .meta { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+  /* A sign in front of the word, so the state does not depend on colour. Screen readers hear only the word. */
+  .state { white-space: nowrap; }
+  .state::before { display: inline-block; width: 1.2em; text-align: center; font-weight: 700; }
+  .state.busy::before { content: '●' / ''; color: var(--warn); }
+  .state.ok::before { content: '✓' / ''; }
+  .state.bad::before { content: '✕' / ''; }
+  .state.off { color: var(--muted); } .state.off::before { content: '–' / ''; }
+  .state.odd { color: var(--warn); } .state.odd::before { content: '!' / ''; }
+  .state.wait { justify-self: start; align-self: start; padding: 0 9px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-size: 13px; }
+  @media (max-width: 480px) { .task { grid-template-columns: 1fr; } .task .title { white-space: normal; overflow-wrap: anywhere; } .compare li { grid-template-columns: 1fr; } section, .box { padding: 12px; } }
   .detail { padding: 0 4px 14px; }
-  .detail h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+  .detail h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
   pre { margin: 0; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); max-height: 420px; overflow: auto; }
   .line { display: flex; align-items: center; gap: 8px; }
   .line .task { flex: 1; min-width: 0; }
   .line > button:last-child:not(.task) { flex: none; }
   .part { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 4px; }
   .part h3 { margin: 0; }
-  .part button { font-size: 12px; padding: 3px 10px; }
-  .plansLeft span { display: inline-block; margin-right: 14px; }
+  .part button:not(.primary) { font-size: 13px; padding: 3px 10px; }
+  .compare li { display: grid; grid-template-columns: minmax(130px, 2fr) 5fr; gap: 0 14px; padding: 5px 0; font-size: 13px; }
+  .compare span { margin-right: 16px; display: inline-block; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .filters button { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  .filters button[aria-pressed=true] { background: var(--field); border: 2px solid var(--accent); padding: 2px 9px; font-weight: 600; }
+  .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+  .between .note { margin: 0; flex: 1 1 180px; }
+  details { margin-top: 12px; } summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0; }
+  .steps .actions { margin: 6px 0 4px; }
   [aria-invalid=true] { border-color: var(--bad); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [hidden] { display: none !important; }
+  @media (forced-colors: active) {
+    h1 { color: CanvasText; background: none; }
+    button.primary, .filters button[aria-pressed=true] { border: 2px solid Highlight; }
+    button:disabled { color: GrayText; border-color: GrayText; }
+  }
 </style>
 </head>
 <body>
@@ -104,7 +128,8 @@
       <button type="button" id="useOther">Use this folder</button>
       <button type="button" id="keepFolder">Cancel</button>
     </div>
-    <p id="left" class="note plansLeft"></p>
+    <div class="between"><h2 class="sub">Quota left</h2><span id="checked" class="note"></span><button type="button" id="refresh">Refresh</button></div>
+    <ul id="left" class="compare"><li>Checking your plans…</li></ul>
     <p id="quotaNote" class="note warn" role="status"></p>
   </div>
 
@@ -131,7 +156,7 @@
       </div>
       <p id="target" class="target" role="status"></p>
       <p id="planNote" class="note"></p>
-      <p id="formNote" class="note" role="status"></p>
+      <div class="between"><p id="formNote" class="note" role="status"></p><button type="button" id="viewTask" hidden>View task</button></div>
     </form>
   </section>
 
@@ -140,13 +165,21 @@
     <p id="cleared" class="note" role="status"></p>
     <p id="news" class="sr" role="status"></p>
     <div id="unfinished" class="row" hidden><span id="unfinishedText" class="grow note warn"></span><button type="button" id="finishDeleting">Try again</button></div>
+    <div id="finder" hidden>
+      <div id="filters" class="filters" role="group" aria-label="Show tasks"></div>
+      <label class="field" for="search">Search all tasks of this project by title, plan, state, or number (not in the answers)</label>
+      <input type="search" id="search" spellcheck="false" autocomplete="off">
+      <div class="between"><p id="found" class="note" role="status"></p><button type="button" id="showAll" hidden>Show all tasks</button></div>
+      <div id="hiddenActive" class="between" hidden><p id="hiddenText" class="note warn"></p><button type="button" id="showActive">Show active</button></div>
+    </div>
     <ul id="tasks"></ul>
+    <p><button type="button" id="older" hidden></button></p>
     <p id="total" class="note"></p>
     <p id="empty" class="note" hidden>No tasks yet. Start one above, or type /delegate in a chat.</p>
   </section>
 
   <section id="quota">
-    <div class="head"><h2>Quota left</h2><button type="button" id="refresh">Refresh</button></div>
+    <div class="head"><h2>Quota in detail</h2></div>
     <div id="plans" class="plans"><p class="note">Checking your plans…</p></div>
     <p id="off" class="note"></p>
   </section>
@@ -157,9 +190,10 @@
 const $ = id => document.getElementById(id);
 const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', aistudio: 'Google AI Studio', ultra: 'AI Ultra extra', claude: 'Claude Code', web: 'Gemini web' };
 const STATES = {
-  running: ['Working…', ''], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
-  cancelled: ['Stopped', 'warn'], web: ['Waiting for your copy and paste', 'warn'], unreadable: ['Cannot be read', 'bad']
+  running: ['Working…', 'busy'], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
+  cancelled: ['Stopped', 'off'], web: ['Waiting for Gemini', 'wait'], unreadable: ['Cannot be read', 'odd']
 };
+const FILTERS = { '': ['All', Object.keys(STATES)], running: ['Running', ['running']], waiting: ['Waiting', ['web']], completed: ['Completed', ['done']], failed: ['Failed', ['failed', 'stopped']], other: ['Other', ['cancelled', 'unreadable']] };
 
 // --- Messages to and from the host (MCP Apps) --------------------------------
 
@@ -210,6 +244,8 @@ function el(tag, props = {}, ...children) {
   node.append(...children);
   return node;
 }
+/** Writes only what changed: screen readers read a status again whenever it is written. */
+function put(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
 function showProblem(text) { $('problem').textContent = text || ''; $('problem').hidden = !text; }
 /** For what happens by itself. It never hides a message about something you did. */
 function showStatus(text) { $('status').textContent = text || ''; $('status').hidden = !text; }
@@ -220,10 +256,10 @@ function nameOf(dir) {
   for (let n = 1; n < 4; n++) if (!allFolders.some(d => d !== dir && end(d, n) === end(dir, n))) return end(dir, n);
   return dir;
 }
-const percent = n => `${Math.round(n * 100)}%`;
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
-const left = n => (n > 0 && n < .01 ? 'under 1%' : percent(n));
+/** Rounded down, so it never shows more than there is: 4.9% is not 5%, where Automatic would still use it. */
+const left = n => (n <= 0 ? 'nothing' : n < .01 ? 'under 1%' : `${Math.floor(n * 100 + 1e-9)}%`);
 const USED_UP = .05; // Automatic skips a plan below this, see delegate.js
 const WINDOWS = { weekly: ['Week', 'this week'], '5h': ['5 hours', 'for 5 hours'], monthly: ['Month', 'this month'] };
 /** "in 3 hours (Wed, 16 Dec, 18:02)": the first part is quick to read, the second one exact. */
@@ -253,8 +289,8 @@ const quotaOld = () => !!sampled && (quotaFailed || Date.now() - sampled > 15 * 
 const orderOf = k => (quotaOld() ? undefined : orders[k]);
 function drawAge() {
   const old = quotaOld();
-  $('checked').textContent = sampled ? `Checked at ${clock(sampled)}${old ? '. These numbers are old: press Refresh' : ''}` : '';
-  $('checked').className = old ? 'warn' : '';
+  put('checked', sampled ? `Checked at ${clock(sampled)}${old ? '. These numbers are old: press Refresh' : ''}` : '');
+  $('checked').className = old ? 'note warn' : 'note';
   for (const node of document.querySelectorAll('[data-resets]')) {
     const text = resetText(node.dataset.resets);
     if (node.textContent !== text) node.textContent = text;
@@ -267,9 +303,14 @@ function drawQuota({ workers, orders: byKind, at }) {
   sampled = time;
   quotaFailed = false;
   resets = workers.flatMap(w => w.limits.map(l => Date.parse(l.resets))).filter(r => r > time).sort((a, b) => a - b);
-  const known = workers.filter(w => w.installed && w.limits.length);
-  $('left').replaceChildren(...known.map(w => el('span', { textContent: `${PLAN_NAMES[w.name]}: ${w.limits.map(l => `${left(l.left)} left ${WINDOWS[l.window]?.[1] || l.window}`).join(', ')}`, className: w.limits.some(l => l.left < USED_UP) ? 'warn' : '' })),
-    el('span', { id: 'checked' }));
+  const connected = workers.filter(w => w.installed);
+  // The engine decides what Automatic uses. This only repeats it.
+  const skipped = w => Object.keys(orders).length > 0 && !Object.values(orders).some(list => list.includes(w.name));
+  const low = l => l.left < USED_UP;
+  $('left').replaceChildren(...(connected.length ? connected.map(w => el('li', {}, el('b', { textContent: PLAN_NAMES[w.name] || w.name }), el('div', {}, ...[
+    ...(w.limits.length ? w.limits.map(l => el('span', { textContent: `${left(l.left)} left ${WINDOWS[l.window]?.[1] || l.window}`, className: low(l) ? 'warn' : '' })) : [el('span', { textContent: 'Not known here' })]),
+    ...(skipped(w) ? [el('span', { className: 'warn', textContent: 'Automatic skips it' })] : [])
+  ].flatMap(x => [x, ' '])))) : [el('li', { textContent: 'No plan is connected yet. Run "node quotabridge.js setup", or use Gemini web.' })]));
   const off = workers.filter(w => !w.installed).map(w => PLAN_NAMES[w.name] || w.name);
   $('off').textContent = off.length ? `Not connected: ${off.join(', ')}. To add one, run "node quotabridge.js setup".` : '';
   $('plans').replaceChildren(...workers.filter(w => w.installed).map(w => {
@@ -279,10 +320,10 @@ function drawQuota({ workers, orders: byKind, at }) {
       const name = WINDOWS[l.window]?.[0] || l.window;
       card.append(el('div', { className: 'limit' },
         el('div', {}, el('span', { textContent: name }), el('span', { textContent: `${left(l.left)} left` })),
-        el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${name}: ${left(l.left)} left` }),
+        el('meter', { min: 0, max: 1, low: 0.1, high: 0.3, optimum: 1, value: l.left, ariaLabel: `${PLAN_NAMES[w.name] || w.name}, ${name}: ${left(l.left)} left` }),
         resetNode(l.resets)));
     }
-    if (w.limits.some(l => l.left < USED_UP)) card.append(el('p', { className: 'note warn', textContent: 'Almost or fully used up, so Automatic leaves it out for now.' }));
+    if (skipped(w)) card.append(el('p', { className: 'note warn', textContent: w.limits.some(low) ? 'Almost or fully used up, so Automatic leaves it out for now.' : 'Automatic does not use it.' }));
     return card;
   }), el('div', { className: 'plan' }, el('b', { textContent: 'Gemini web' }),
     el('span', { className: 'note', textContent: 'You copy and paste. Google shows what is left only in Gemini itself: Settings, then Usage Limits.' })));
@@ -302,7 +343,6 @@ function drawQuota({ workers, orders: byKind, at }) {
 let folder = '';
 const open = new Map(); // task id -> details, once loaded
 const seenActive = new Set(); // tasks that were under way while you looked: they stay in the list when they finish
-let drawn = '';
 
 function drawState(state) {
   if (state.folder !== folder) stopAsking();
@@ -318,28 +358,94 @@ function drawState(state) {
   if ($('otherRow').hidden) select.value = folder;
   if (!folder) { select.value = ''; $('otherRow').hidden = false; }
   showTarget();
-  for (const t of state.tasks) if (['running', 'web'].includes(t.state)) seenActive.add(t.id);
+  for (const t of [...state.tasks, ...(state.also || [])]) if (['running', 'web'].includes(t.state)) seenActive.add(t.id);
   drawWatching(state.watching);
   drawUnfinished(state.unfinished || []);
 
-  // Redraw only on change, so selected text and keyboard focus survive the polling.
-  const key = JSON.stringify([state.tasks, state.watching, [...open]]);
-  if (key === drawn) return;
-  drawn = key;
-  const focused = document.activeElement?.dataset?.focus;
-  tellNews(state.tasks);
-  // What needs you or is under way comes first.
-  const rank = t => (t.state === 'running' ? 0 : t.state === 'web' ? 1 : 2);
-  $('tasks').replaceChildren(...[...state.tasks].sort((a, b) => rank(a) - rank(b)).map(drawTask));
+  drawFinder(state);
+  drawStarted();
+  tellNews([...state.tasks, ...(state.also || [])]);
+  drawTasks(state);
   if (asking && !asking.button.isConnected) stopAsking();
-  if (focused) document.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
   const counted = state.tasks.filter(t => t.tokens);
   const sum = key => counted.reduce((n, t) => n + t.tokens[key], 0).toLocaleString();
-  $('total').textContent = counted.length ? `In ${counted.length === 1 ? 'one finished task' : `${counted.length} finished tasks`} of this list, the other plans used ${sum('used')} tokens. Their answers came to about ${sum('answer')}.` : '';
-  $('empty').hidden = state.tasks.length > 0 || state.unread > 0;
+  put('total', counted.length ? `In ${counted.length === 1 ? 'one finished task' : `${counted.length} finished tasks`} of this list, the other plans used ${sum('used')} tokens. Their answers came to about ${sum('answer')}.` : '');
+  $('empty').hidden = state.tasks.length > 0 || state.unread > 0 || total(state) > 0;
   $('tasks').hidden = state.tasks.length === 0;
   // Also for finished tasks that are too old for this list.
   $('clear').hidden = !['done', 'failed', 'stopped', 'cancelled'].some(s => (state.counts || {})[s]);
+}
+
+// --- Finding tasks: the server looks through all of them, so a filter also reaches old ones ---
+
+const PAGE = 30;
+const query = { group: '', text: '', limit: PAGE };
+const filtering = () => !!(query.group || query.text);
+const total = state => Object.values(state.counts || {}).reduce((a, b) => a + b, 0);
+/** What the server needs to know. Names that only this page uses are turned into the server's own. */
+function queryArgs() {
+  const named = (names, label) => Object.keys(names).filter(key => label(names[key]).toLowerCase().includes(query.text.toLowerCase()));
+  return { ...(query.group ? { group: query.group } : {}), limit: query.limit,
+    ...(query.text ? { search: { text: query.text, workers: named(PLAN_NAMES, x => x), states: named(STATES, x => x[0]) } } : {}) };
+}
+function find(change) {
+  stopAsking();
+  Object.assign(query, { limit: PAGE }, change);
+  open.clear();
+  return run(() => poll());
+}
+for (const [group, [label]] of Object.entries(FILTERS)) {
+  const button = el('button', { type: 'button', textContent: label, onclick: () => find({ group }) });
+  button.dataset.group = group;
+  $('filters').append(button);
+}
+function drawFinder(state) {
+  const all = total(state);
+  $('finder').hidden = !filtering() && all < 6;
+  for (const button of $('filters').children) {
+    const [label, states] = FILTERS[button.dataset.group];
+    const n = states.reduce((sum, s) => sum + (state.counts?.[s] || 0), 0);
+    const pressed = query.group === button.dataset.group;
+    const text = `${label} ${n.toLocaleString()}`;
+    if (button.textContent !== text) button.textContent = text;
+    button.ariaPressed = String(pressed);
+    button.hidden = !n && !pressed && button.dataset.group !== '';
+  }
+  $('showAll').hidden = !filtering();
+  const reading = state.unread ? ` Still reading ${state.unread.toLocaleString()} older tasks, so the numbers will grow.` : '';
+  put('found', (filtering() ? state.matching ? `${state.matching.toLocaleString()} of ${all.toLocaleString()} tasks match.` : 'No task matches. The project does have other tasks.' : '') + reading);
+  const hidden = filtering() ? (state.also || []).filter(t => ['running', 'web'].includes(t.state)).length : 0;
+  $('hiddenActive').hidden = !hidden;
+  if (hidden) put('hiddenText', `${hidden} running or waiting ${hidden === 1 ? 'task is' : 'tasks are'} not shown here.`);
+  $('older').hidden = !state.more;
+  if (state.more) put('older', `Show older tasks (${state.more.toLocaleString()} more)`);
+}
+
+const rows = new Map(); // task id -> { key, full, node }
+/** Draws only the tasks that changed, so what you select, type, or focus in the others stays. */
+function drawTasks(state) {
+  const list = $('tasks');
+  const rank = t => (t.state === 'running' ? 0 : t.state === 'web' ? 1 : 2);
+  const active = list.contains(document.activeElement) ? document.activeElement : null;
+  const spot = active && { name: active.dataset.focus, from: active.selectionStart, to: active.selectionEnd };
+  const wanted = [...state.tasks].sort((a, b) => rank(a) - rank(b)).map((t) => {
+    const full = open.get(t.id);
+    const k = keyOf(folder, t.id);
+    const watched = state.watching?.id === t.id && state.watching.folder === folder && state.watching.until;
+    const key = JSON.stringify([folder, t, open.has(t.id), ...(t.state === 'web' && open.has(t.id) ? [watched, notes.get(k), packs.has(k), pickUp] : [])]);
+    const row = rows.get(t.id);
+    return [t.id, row?.key === key && row.full === full ? row : { key, full, node: drawTask(t) }];
+  });
+  rows.clear();
+  for (const [id, row] of wanted) rows.set(id, row);
+  const nodes = new Set(wanted.map(([, row]) => row.node));
+  for (const node of [...list.children]) if (!nodes.has(node)) node.remove();
+  let i = 0;
+  for (const node of nodes) { if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null); i++; }
+  if (!spot?.name || document.activeElement === active) return;
+  const again = list.querySelector(`[data-focus="${CSS.escape(spot.name)}"]`);
+  again?.focus({ preventScroll: true });
+  if (again && typeof spot.from === 'number') again.setSelectionRange(spot.from, spot.to);
 }
 
 function drawWatching(w) {
@@ -375,10 +481,10 @@ function tellNews(tasks) {
 const STEPS = { choosing: 'Choosing a plan…', preparing: 'Getting ready…', working: 'Working…' };
 const ageText = (started) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(started)) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 function drawTask(t) {
-  const [label, tone] = t.stopping ? ['Stopping…', 'warn'] : t.state === 'running' ? [STEPS[t.step] || STATES.running[0], ''] : STATES[t.state] || [t.state, ''];
+  const [label, tone] = t.stopping ? ['Stopping…', 'busy'] : t.state === 'running' ? [STEPS[t.step] || STATES.running[0], 'busy'] : STATES[t.state] || [t.state, 'odd'];
   const meta = [PLAN_NAMES[t.worker] || t.worker, t.model.replace(/^opencode-go\//, ''), t.write === null ? '' : t.write ? 'can edit files' : 'read only', t.seconds ? `${t.seconds} s` : '', when(t.started)];
   const button = el('button', { type: 'button', className: 'task', ariaExpanded: String(open.has(t.id)), onclick: () => toggle(t.id) },
-    el('span', { className: 'title', textContent: t.task || `.delegate/${t.id}` }), el('span', { className: tone, textContent: label }),
+    el('span', { className: 'title', textContent: t.task || `.delegate/${t.id}` }), el('span', { className: `state ${tone}`, textContent: label }),
     el('span', { className: 'meta', textContent: meta.filter(Boolean).join(' · ') }));
   button.dataset.focus = t.id;
   const line = el('div', { className: 'line' }, button);
@@ -394,7 +500,7 @@ function drawTask(t) {
 }
 
 function stopButton(t) {
-  const stop = el('button', { type: 'button', textContent: t.stopping ? 'Stopping…' : 'Stop task', disabled: !!t.stopping, onclick: () => {
+  const stop = el('button', { type: 'button', textContent: t.stopping ? 'Stopping…' : 'Stop task', ariaLabel: `${t.stopping ? 'Stopping…' : 'Stop task'} ${t.task}`, disabled: !!t.stopping, onclick: () => {
     stop.disabled = true;
     stop.textContent = 'Stopping…';
     runFor(folder, async () => { try { await call('panel_cancel', { id: t.id }); } finally { stop.disabled = false; stop.textContent = 'Stop task'; await poll(); } });
@@ -404,14 +510,16 @@ function stopButton(t) {
 }
 const small = text => el('p', { className: 'note', textContent: text });
 function drawDetail(t, full) {
-  const box = el('div', { className: 'detail' });
+  const box = el('div', { className: 'detail', role: 'group', ariaLabel: t.task || t.id });
+  // The title is the first line of the task. Only a longer one needs to be shown again.
+  const taskPart = (text) => { if (text && text !== t.task) part('Task', text); };
   const part = (title, text, tone = '', ...extra) => box.append(el('div', { className: 'part' }, el('h3', { textContent: title, className: tone }), ...extra), el('pre', { textContent: text, tabIndex: 0, ariaLabel: title }));
-  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); part('Task', (full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t))); return box; }
+  if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); taskPart((full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t))); return box; }
   if (t.state === 'unreadable') { box.append(small(`QuotaBridge cannot tell what this is, so it leaves it alone. If you do not need it, delete the folder .delegate/${t.id} in your project yourself.`)); return box; }
   if (t.state === 'running' && !t.canCancel) box.append(small('This task was started in another window, chat, or terminal. Stop it there.'));
   if (!full) { box.append(small('Loading…')); return box; }
   if (full.result) {
-    const copy = el('button', { type: 'button', textContent: 'Copy answer', onclick: () => copyText(full.result.trim()).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Copying is blocked here'; }).then(() => setTimeout(() => { copy.textContent = 'Copy answer'; }, 2000)) });
+    const copy = el('button', { type: 'button', className: 'primary', textContent: 'Copy answer', onclick: () => copyText(full.result.trim()).then(() => 'Copied', () => 'Copying is blocked here. Select the text instead').then((text) => { copy.textContent = text; $('news').textContent = text; }).then(() => setTimeout(() => { copy.textContent = 'Copy answer'; }, 2500)) });
     copy.dataset.focus = `copyAnswer-${t.id}`;
     part('Answer', full.result.trim(), '', copy);
   }
@@ -425,23 +533,41 @@ function drawDetail(t, full) {
   if (t.tried.length && t.state !== 'failed') part('These plans were tried first', t.tried.map(x => `${PLAN_NAMES[x.worker] || x.worker}: ${x.error}`).join('\n'));
   if (full.error && !(t.state === 'running' && t.tried.length)) part(t.state === 'done' ? 'Warning' : 'What went wrong', full.error, t.state === 'done' ? 'warn' : 'bad');
   if (['cancelled', 'stopped'].includes(t.state) && t.write) box.append(el('p', { className: 'note warn', textContent: 'It ended while it could edit files. Check "git diff" for half-finished changes.' }));
-  part('Task', full.task.trim());
+  taskPart(full.task.trim());
   if (t.state !== 'running') {
-    const again = ['failed', 'stopped', 'cancelled'].includes(t.state) && KINDS[t.kind] && !['review', 'log'].includes(t.kind);
-    box.append(el('div', { className: 'actions' }, ...(again ? [el('button', { type: 'button', textContent: 'Write it into the form again', onclick: () => useAgain(t.kind, full.task.trim()) })] : []), deleteButton(t)));
+    const reuse = el('button', { type: 'button', textContent: 'Reuse task', onclick: () => useAgain(t.id) });
+    reuse.dataset.focus = `reuse-${t.id}`;
+    box.append(el('div', { className: 'actions' }, reuse, deleteButton(t)));
   }
   return box;
 }
-function useAgain(taskKind, text) {
-  return run(async () => {
-    const filled = ['task', 'log', 'files'].find(id => $(id).value.trim() && $(id).value.trim() !== (id === 'task' ? text : ''));
-    if (filled) { $(filled).focus(); throw new Error('You are already writing another task. Start or clear that one first.'); }
-    clearMissing();
-    $('kind').value = taskKind;
-    $('task').value = text;
+/** Fills the form in again. It starts nothing, and says what it could not know. */
+function useAgain(id) {
+  const project = folder;
+  return runFor(project, async () => {
+    const mine = view;
+    const f = await call('panel_form', { folder: project, id });
+    if (mine !== view) return;
+    const own = { task: f.text || '', log: f.log || '', files: (f.files || []).join(', ') };
+    const filled = ['task', 'log', 'files'].find(x => $(x).value.trim() && $(x).value.trim() !== own[x]);
+    if (filled) { $(filled).focus(); throw new Error('You are already writing another task. Start it or empty the form first, then press "Reuse task" again.'); }
+    const hints = [];
+    // A chat can ask for a "review" of anything. In this form, the word means your uncommitted changes.
+    const fits = KINDS[f.kind] && (!KINDS[f.kind].ready || f.source === f.kind || f.text === undefined);
+    $('kind').value = fits ? f.kind : 'think';
+    if (!fits) hints.push('Check "What to do": the form has no exact match for this task.');
+    if (f.worker && [...$('worker').options].some(o => o.value === f.worker)) $('worker').value = f.worker;
+    else hints.push('The plan was not recorded, so check it.');
+    for (const x of ['task', 'log', 'files']) $(x).value = own[x];
+    if (f.text === undefined) hints.push(f.kind === 'log' ? 'This older task did not record the log file and your question, so enter them again.' : 'This older task did not record your focus, so enter it again if you need it.');
+    if ($('kind').value === 'review') hints.push('It will review your uncommitted changes as they are when you start, not the earlier ones.');
+    if (f.missing.length) hints.push(`Not found in this project any more, or not allowed: ${f.missing.join(', ')}.`);
     draft++;
+    clearMissing();
     showKind();
-    $('formNote').textContent = 'The text and the kind of task are back in the form. Check the plan before you start.';
+    started = null;
+    drawStarted();
+    put('formNote', `Filled in again. Nothing was started. ${hints.join(' ')}`.trim());
     $('task').focus();
   });
 }
@@ -513,21 +639,24 @@ const GEMINI_URL = 'https://gemini.google.com/app';
 // All three belong to one task of one project, see keyOf.
 const drafts = new Map(); // answer typed so far, kept across redraws
 const notes = new Map(); // { text, blocked } after a click, kept across redraws
+const unfolded = new Set(); // details you opened
 const packs = new Map(); // text to copy, loaded early because copying must follow the click directly
 const keyOf = (dir, id) => `${dir}\n${id}`;
 function forget(dir, id) {
-  for (const map of [drafts, notes, packs]) map.delete(keyOf(dir, id));
+  for (const map of [drafts, notes, packs, unfolded]) map.delete(keyOf(dir, id));
   if (dir === folder) { open.delete(id); seenActive.delete(id); }
 }
 
 function copyText(text) {
   const area = el('textarea', { value: text });
+  const was = document.activeElement;
   area.style.cssText = 'position:fixed;opacity:0';
   document.body.append(area);
   area.select();
   let ok = false;
   try { ok = document.execCommand('copy'); } catch {}
   area.remove();
+  was?.focus?.({ preventScroll: true });
   if (ok) return Promise.resolve();
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
 }
@@ -587,12 +716,9 @@ function drawWeb(t) {
   const button = (name, props) => { const b = el('button', { type: 'button', ...props }); b.dataset.focus = `${name}-${t.id}`; return b; };
   if (!pack) call('panel_web_text', { folder: dir, id: t.id }).then((p) => { packs.set(key, p); redraw(); }, e => say(e.message));
 
-  const actions = el('div', { className: 'actions' },
-    button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => copyTask(dir, t.id, pack, false) }));
-  if (pack?.app) actions.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => copyTask(dir, t.id, pack, true) }));
   const files = pack?.uploads || [];
-  if (files.length) actions.append(button('files', { textContent: 'Show files to attach', onclick: () => openFolderOf(dir, t.id, 'files') }));
-
+  const copyRow = el('div', { className: 'actions' }, button('copy', { className: 'primary', textContent: 'Copy and open Gemini', disabled: !pack, onclick: () => copyTask(dir, t.id, pack, false) }));
+  if (pack?.app) copyRow.append(button('app', { textContent: 'Copy and open the Gemini app', onclick: () => copyTask(dir, t.id, pack, true) }));
   const waits = last?.watching?.id === t.id && last.watching.folder === dir;
   const check = el('input', { type: 'checkbox', checked: pickUp, onchange: () => {
     pickUp = check.checked;
@@ -600,14 +726,15 @@ function drawWeb(t) {
     if (!pickUp && last?.watching) run(() => stopWaiting(last.watching.token));
   } });
   check.dataset.focus = `pick-${t.id}`;
-  const steps = el('ol', { className: 'steps' },
-    el('li', { textContent: `Paste it into Gemini (Ctrl+V, on a Mac Cmd+V)${files.length ? ', but do not send it yet' : ' and send it'}.` }),
-    ...(files.length ? [el('li', { textContent: `Drag ${files.length === 1 ? 'this file' : `these ${files.length} files`} in as well, then send: ${files.join(', ')}` })] : []),
-    el('li', { textContent: `When Gemini is done, press the copy button under its answer.${waits || (pickUp && !said.blocked) ? ' It then appears here by itself.' : ' Then paste it below and press Save answer.'}` }));
-
-  const fallback = () => el('div', {}, small(pack?.file || ''), el('div', { className: 'actions' },
-    button('folder', { textContent: 'Open the folder with this file', onclick: () => openFolderOf(dir, t.id, 'task') }),
+  const folderButton = () => button('folder', { textContent: 'Open the folder with this file', onclick: () => openFolderOf(dir, t.id, 'task') });
+  const fallback = () => el('div', {}, small(pack?.file || ''), el('div', { className: 'actions' }, folderButton(),
     button('gemini', { textContent: 'Open Gemini', onclick: () => request('ui/open-link', { url: GEMINI_URL }, 20).then((r) => { if (r?.isError) throw r; }).catch(() => showProblem(`Gemini could not be opened. Go to ${GEMINI_URL}`)) })));
+  const steps = el('ol', { className: 'steps' },
+    el('li', {}, 'Copy the task.', copyRow, note, ...(said.blocked ? [fallback()] : [])),
+    el('li', { textContent: `Paste it into Gemini (Ctrl+V, on a Mac Cmd+V)${files.length ? ', but do not send it yet' : ' and send it'}.` }),
+    ...(files.length ? [el('li', {}, `Drag ${files.length === 1 ? 'this file' : `these ${files.length} files`} in as well, then send: ${files.join(', ')}`,
+      el('div', { className: 'actions' }, button('files', { textContent: 'Show files to attach', onclick: () => openFolderOf(dir, t.id, 'files') })))] : []),
+    el('li', { textContent: `When Gemini is done, press the copy button under its answer.${waits || (pickUp && !said.blocked) ? ' It then appears here by itself.' : ' Then paste it below and press Save answer.'}` }));
 
   const answer = el('textarea', { id: `answer-${t.id}`, value: drafts.get(key) || '', oninput: () => drafts.set(key, answer.value) });
   answer.dataset.focus = answer.id;
@@ -623,22 +750,26 @@ function drawWeb(t) {
       } finally { save.disabled = false; }
     });
   } });
+  const more = el('details', { open: unfolded.has(key), ontoggle: () => (more.open ? unfolded.add(key) : unfolded.delete(key)) }, el('summary', { textContent: 'Details, and what to do if the text is too long to paste' }),
+    small(pack ? `About ${Math.ceil(pack.text.length / 4).toLocaleString()} tokens. Instead of pasting, you can upload this file, then press "Start waiting for answer": ${pack.file}` : 'Loading…'),
+    ...(said.blocked ? [] : [el('div', { className: 'actions' }, folderButton())]));
+  more.firstChild.dataset.focus = `more-${t.id}`;
   return [
-    actions, note, ...(said.blocked ? [fallback()] : []), steps,
-    el('p', { className: `note${waits ? ' ok' : ''}`, role: 'status', textContent: waits ? `Waiting for your Gemini answer until ${clock(Date.parse(last.watching.until))}.` : said.text ? 'Not waiting for a copied answer now.' : '' }),
-    ...(waits ? [] : [el('div', { className: 'actions' }, button('wait', { textContent: 'Start waiting for answer', onclick: () => startWaiting(dir, t.id) }))]),
-    el('label', { className: 'check' }, check, 'Automatically pick up answers after I copy a task'),
-    small('While it waits, QuotaBridge looks at your clipboard, at most 15 minutes. It only takes a text that ends with the number of this task and ignores everything else.'),
+    small('Nothing is sent until you paste it. Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.'),
+    small(`${pickUp ? 'After you copy, QuotaBridge' : 'Only if you press "Start waiting for answer", QuotaBridge'} looks at your clipboard until the answer is there, at most 15 minutes. It only takes a text that ends with the number of this task and ignores everything else.`),
+    steps,
+    el('p', { className: `note${waits ? ' ok' : ''}`, role: 'status', textContent: waits ? `Waiting for your Gemini answer until ${clock(Date.parse(last.watching.until))}. "Stop waiting" is at the top of this panel.` : said.text ? 'Not waiting for a copied answer now.' : '' }),
     el('label', { className: 'field gap', htmlFor: answer.id, textContent: 'Or paste the answer yourself' }), answer,
-    el('div', { className: 'actions' }, save),
-    small(`${pack ? `About ${Math.ceil(pack.text.length / 4).toLocaleString()} tokens. If it is too long to paste, upload this file: ${pack.file}. ` : ''}Google may use Gemini chats to train its models, and people may read some of them. For private code, start a temporary chat in Gemini: those are not used for training.`)
+    el('div', { className: 'actions' }, save, ...(waits ? [] : [button('wait', { textContent: 'Start waiting for answer', onclick: () => startWaiting(dir, t.id) })])),
+    el('label', { className: 'check' }, check, 'Automatically pick up answers after I copy a task'),
+    more
   ];
 }
 
 // --- Actions -----------------------------------------------------------------
 
 let last = null;
-function redraw() { drawn = ''; if (last) drawState(last); }
+function redraw() { if (last) drawState(last); }
 /** For what you click. Its error stays until the next click. */
 async function run(action) {
   showProblem('');
@@ -676,9 +807,12 @@ function poll(choose = false) {
 }
 async function look(choose) {
   const mine = view;
+  const asked = JSON.stringify(query);
   try {
-    const state = await call('panel_state', { key: PANEL_KEY, choose, keep: [...new Set([...open.keys(), ...seenActive])], ...(folder ? { folder } : {}) }, 30);
-    if (mine !== view) return;
+    const state = await call('panel_state', { key: PANEL_KEY, choose, ...queryArgs(),
+      // With a filter, tasks you watched are only told about. Without one, they stay in the list.
+      keep: [...new Set([...open.keys(), ...(filtering() ? [] : seenActive)])], follow: filtering() ? [...seenActive] : [], ...(folder ? { folder } : {}) }, 30);
+    if (mine !== view || asked !== JSON.stringify(query)) return; // you are looking for something else by now
     // Reload open answers whose state changed since they were loaded, or that were never loaded.
     for (const t of state.tasks) {
       const full = open.get(t.id);
@@ -732,7 +866,8 @@ function switchFolder(target) {
   folder = target;
   open.clear();
   seenActive.clear();
-  drawn = '';
+  Object.assign(query, { group: '', text: '', limit: PAGE });
+  $('search').value = '';
   last = null;
   $('tasks').replaceChildren();
   showTarget();
@@ -760,27 +895,57 @@ $('useOther').onclick = () => run(async () => {
   $('otherRow').hidden = true;
   await switchFolder(state.folder);
 });
+let typing;
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { const text = $('search').value.trim(); if (text !== query.text) find({ text }); }, 250); };
+const showAll = () => { clearTimeout(typing); $('search').value = ''; return find({ group: '', text: '' }); };
+$('showAll').onclick = () => showAll().then(() => $('search').focus());
+$('showActive').onclick = () => showAll().then(() => $('tasks').querySelector('.task')?.focus());
+$('older').onclick = () => run(async () => {
+  const before = last?.tasks.length;
+  query.limit += PAGE;
+  await poll();
+  if ($('older').hidden) $('tasks').querySelectorAll('.task')[before]?.focus(); // the button you pressed is gone
+});
+
+let started = null; // { project, id } of the last task you started here
+function drawStarted() {
+  $('viewTask').hidden = !started;
+  if (started) put('viewTask', started.project === folder ? 'View task' : `View task in ${nameOf(started.project)}`);
+}
+/** Only ever after a click, and the form stays as it is. */
+$('viewTask').onclick = () => run(async () => {
+  const { project, id } = started;
+  if (project !== folder) await switchFolder(project);
+  else if (filtering()) await showAll();
+  if (project !== folder) return;
+  if (!open.has(id)) open.set(id, null);
+  await poll();
+  const button = $('tasks').querySelector(`[data-focus="${id}"]`);
+  if (!button) throw new Error('This task is no longer there.');
+  button.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  button.focus({ preventScroll: true });
+});
 $('refresh').onclick = () => loadQuota(true);
 $('stopWatching').onclick = () => run(() => stopWaiting(last?.watching?.token));
 $('finishDeleting').onclick = () => removeTasks(folder, last?.unfinished || [], { what: '', finish: true });
 const KINDS = {
   search: { label: 'Task', hint: 'The worker does not see your chat, so name the files and the answer you want.', example: 'Find every place that reads the config file. List path:line.' },
   think: { label: 'Question', hint: 'The worker does not see your chat.', example: 'Why can two orders get the same number? Propose a fix, do not change files.' },
-  review: { label: 'Focus (optional)', hint: 'Sends your Git changes since the last commit, including new files.', example: 'Error handling in the upload' },
-  log: { label: 'Question (optional)', hint: 'Returns the first real error, its cause, and the fix.', example: 'Why does it only fail on Windows?' },
+  review: { ready: true, label: 'Focus (optional)', hint: 'Sends your Git changes since the last commit, including new files.', example: 'Error handling in the upload' },
+  log: { ready: true, label: 'Question (optional)', hint: 'Returns the first real error, its cause, and the fix.', example: 'Why does it only fail on Windows?' },
   edit: { label: 'Task', hint: 'The worker may change files in this project. Name the files and what must stay the same.', example: 'Add tests for src/date.js. Change only the test folder.', edits: true },
   design: { label: 'Task', hint: 'The worker may change files in this project. Describe the page and who uses it.', example: 'Make the checkout page in web/checkout.html easier to read on a phone.', edits: true }
 };
 const kind = () => $('kind').value;
 const viaWeb = () => $('worker').value === 'web';
-const ready = () => kind() === 'review' || kind() === 'log'; // these bring their own files
+const ready = () => !!KINDS[kind()].ready; // these bring their own files
 let starting = false;
 /** The one place that decides whether a task can start, and says in which project. */
 function showTarget() {
   const why = !$('otherRow').hidden ? (folder ? 'Press "Use this folder" or "Cancel" first.' : 'Choose a project folder first.')
     : !last ? 'Loading the project…'
       : $('worker').selectedOptions[0]?.disabled ? 'This plan is not available. Choose another one.'
-        : $('worker').value === 'auto' && orderOf(kind())?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota left" below.' : 'Choose Gemini web, or see "Quota left" below.'}` : '';
+        : $('worker').value === 'auto' && orderOf(kind())?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota in detail" below.' : 'Choose Gemini web, or see "Quota in detail" below.'}` : '';
   $('startButton').disabled = starting || !!why;
   $('clear').disabled = !$('otherRow').hidden || !last;
   $('target').replaceChildren(...(why ? [why] : [KINDS[kind()].edits && !viaWeb() ? 'Will change files in ' : 'Project: ', el('b', { textContent: nameOf(folder), title: folder })]));
@@ -817,9 +982,10 @@ askTwice($('clear'), async (project) => {
   const { ids, active, unreadable } = await call('panel_finished', { folder: project });
   if (!ids.length) throw new Error('There is no finished task to delete.');
   const older = ids.filter(id => !last?.tasks.some(t => t.id === id)).length;
+  const unseen = !older ? '' : filtering() ? ' That is all of them, not only the ones shown.' : ` ${older} of them are older than this list.`;
   const rest = [active && `${active} running or waiting`, unreadable && `${unreadable} that cannot be read`].filter(Boolean).join(' and ');
   return {
-    question: `Delete ${tasksText(ids.length)} from ${nameOf(project)}?${older ? ` ${older} of them are older than this list.` : ''}`,
+    question: `Delete ${tasksText(ids.length)} from ${nameOf(project)}?${unseen}`,
     action: () => removeTasks(project, ids, { note: rest && `Kept ${rest}.` })
   };
 });
@@ -840,6 +1006,8 @@ $('form').onsubmit = e => {
     const web = viaWeb();
     const log = $('log').value.trim();
     starting = true;
+    started = null;
+    drawStarted();
     clearMissing();
     showTarget();
     $('formNote').textContent = web ? 'Preparing…' : 'Starting…';
@@ -847,8 +1015,8 @@ $('form').onsubmit = e => {
       const [tool, input] = kind() === 'review' ? ['delegate_review', { focus: task }]
         : kind() === 'log' ? ['delegate_log', { log, question: task }]
         : [KINDS[kind()].edits ? 'delegate_edit' : 'delegate_task', { task, kind: kind() }];
-      const started = web
-        ? await call('panel_web', { folder: project, source: ready() ? kind() : 'task', task, files, log })
+      const { task: made } = web
+        ? await call('panel_web', { folder: project, source: ready() ? kind() : 'task', task, files, log, kind: kind() })
         : await call(tool, { folder: project, ...input, worker: $('worker').value, wait_seconds: 0 });
       const same = draftNow() === sent;
       if (same) { // otherwise you are already writing the next task
@@ -858,7 +1026,9 @@ $('form').onsubmit = e => {
       }
       // An error about what you are writing now is more important.
       if ($('formNote').className !== 'bad') $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the task list.` : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
-      if (project === folder) open.set(started.task.id, started.task);
+      started = { project, id: made.id };
+      if (project === folder && !filtering()) open.set(made.id, made);
+      drawStarted();
       await poll();
     } catch (err) {
       if ($('formNote').className !== 'bad') $('formNote').textContent = '';
@@ -872,7 +1042,7 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.5.1' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.6' }, appCapabilities: {}
     }, 20);
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });
@@ -883,7 +1053,7 @@ showKind();
   let ticks = 0;
   setInterval(() => quotaTick(), 5000);
   setInterval(() => {
-    const busy = last?.watching || last?.tasks.some(t => t.state === 'running');
+    const busy = last?.watching || last?.unread || [...(last?.tasks || []), ...(last?.also || [])].some(t => t.state === 'running');
     if (!document.hidden && (folder || last?.watching) && !polling && (busy || ++ticks % 4 === 0)) poll();
   }, 2000);
 })();

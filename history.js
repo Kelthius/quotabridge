@@ -15,6 +15,16 @@ const UNREADABLE = 10;
 
 const isActive = t => t.state === 'running' || t.state === 'web';
 const isFinished = t => !isActive(t) && t.state !== 'unreadable';
+const GROUPS = { running: ['running'], waiting: ['web'], completed: ['done'], failed: ['failed', 'stopped'], other: ['cancelled', 'unreadable'] };
+
+/** `search` is { text, workers, states }: the last two are what the panel calls by a name that contains the text. */
+function matcher({ group = '', search } = {}) {
+  const states = GROUPS[group];
+  const text = String(search?.text || '').trim().toLowerCase();
+  const among = (list, value) => Array.isArray(list) && list.includes(value);
+  return t => (!states || states.includes(t.state))
+    && (!text || `${t.task}\n${t.model}\n${t.id}`.toLowerCase().includes(text) || among(search.workers, t.worker) || among(search.states, t.state));
+}
 
 async function inSlices(list, work) {
   let since = Date.now();
@@ -55,19 +65,33 @@ function openHistory({ ids, read }) {
     clearTimeout(timer);
   }
 
-  /** Everything under way, the latest finished tasks, and the ones in `keep`, each once and newest first. */
-  function overview(keep = []) {
+  /**
+   * Everything under way, the latest finished tasks, and the ones in `keep`, each once and newest first.
+   * `group` and `search` choose among all tasks; `limit` is how many finished ones to show.
+   * `follow` are tasks whose state is told even when they are not shown, as is all work under way.
+   */
+  function overview({ keep = [], follow = [], group = '', search, limit = RECENT } = {}) {
     const counts = {};
-    const left = { finished: RECENT, unreadable: UNREADABLE };
-    const tasks = all().filter((t) => {
+    const chosen = matcher({ group, search });
+    const left = { finished: limit, unreadable: group || search?.text ? limit : Math.max(UNREADABLE, limit - RECENT) };
+    const tasks = [];
+    const also = [];
+    let more = 0;
+    let matching = 0;
+    for (const t of all()) {
       counts[t.state] = (counts[t.state] || 0) + 1;
-      if (isActive(t)) return true;
-      return left[isFinished(t) ? 'finished' : 'unreadable']-- > 0 || keep.includes(t.id);
-    });
+      const matches = chosen(t);
+      if (matches) matching++;
+      if (keep.includes(t.id) || (matches && (isActive(t) || left[isFinished(t) ? 'finished' : 'unreadable']-- > 0))) tasks.push(t);
+      else {
+        if (matches) more++;
+        if (isActive(t) || follow.includes(t.id)) also.push({ id: t.id, state: t.state, task: t.task });
+      }
+    }
     const rank = t => (t.state === 'running' ? 0 : t.state === 'web' ? 1 : 2);
     tasks.sort((a, b) => rank(a) - rank(b) || (a.id < b.id ? 1 : -1));
-    shown = tasks.map(t => t.id);
-    return { tasks, counts, unread: names.filter(id => !known.has(id)).length };
+    shown = [...tasks, ...also].slice(0, 200).map(t => t.id);
+    return { tasks, also, more, matching, counts, unread: names.filter(id => !known.has(id)).length };
   }
 
   return { refresh, overview, all };

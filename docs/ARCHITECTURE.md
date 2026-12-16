@@ -38,6 +38,7 @@ flowchart LR
 |---|---|
 | `quotabridge.js` | Entry point: `serve` starts `serve.js`, every other command goes to `delegate.js` |
 | `delegate.js` | Hands a task to another AI app through its official CLI |
+| `history.js` | Remembers the finished tasks of a project, so the panel can filter and search thousands without reading them all each time |
 | `panel.js` | Shows the Antigravity panel in a normal browser, on this computer only |
 | `webchat.js` | The short way to the Gemini app and back: what to copy, and waiting for the copied answer |
 | `safe-run.js` | Runs Git without commands that a project brings along |
@@ -56,6 +57,7 @@ flowchart LR
 | `server/snapshots.js` | 20 MB in-memory ring buffer storing pre-edit file snapshots for atomic 1-click Undo / partial batch revert |
 | `server/folder-picker.js` | Native OS folder & file picker dialogs (macOS AppleScript, Windows PowerShell/WinForms, Linux zenity/kdialog) |
 | `server/tools/` | 39 self-describing MCP tools across `core/` (files, edit, search, git, shell, web, batch, cli), `profiles/` (`dotnet`, `cargo`, `node`, `python`), and `shared/` (`edit-engine`, `runner`, `fs-helpers`, `output`, `validation`) |
+| `tools/bench-history.js` | Measures the panel's server with 100 to 10,000 tasks, optionally against another version. Not installed |
 | `dashboard/` | Zero-framework vanilla HTML/CSS/JS local control plane (`index.html`, `app.js`, `style.css`), zero external network dependencies |
 
 ---

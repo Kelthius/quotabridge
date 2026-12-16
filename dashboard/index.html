@@ -34,12 +34,12 @@
   <header class="hero">
     <div class="hero-badge">
       <span class="status-dot"></span>
-      <span id="statusLine">INITIALIZING...</span>
+      <span id="statusLine" role="status">CONNECTING…</span>
     </div>
-    <br>
+    <div class="policy-line" id="policyLine"></div>
     <div class="logo-mk">QUOTABRIDGE</div>
     <p class="hero-subtitle">
-      One <span class="glow-text">MCP</span> endpoint for every web AI client.
+      One <span class="glow-text">MCP</span> endpoint for every web AI client. <span id="versionText"></span>
     </p>
   </header>
 
@@ -86,27 +86,13 @@
           <button id="linkModeUrlOnly" class="tun-btn" onclick="setLinkMode(false)" title="Copy bare /mcp URL — AI clients authenticate via OAuth 2.1 Yes/No approval on this dashboard">URL Only · OAuth 2.1</button>
           <button id="linkModeWithToken" class="tun-btn" onclick="setLinkMode(true)" title="Append master token to URL for instant access without OAuth">URL + Token · Instant</button>
         </div>
-        <button type="button" class="btn btn-danger-ghost" style="padding:7px 12px; font-size:12px;" onclick="openRotateModal()" title="Generate a new master token immediately">Rotate Token</button>
       </div>
 
-      <div style="display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;">
-        <span style="font-size:12px; color:var(--muted);">Public address through:</span>
-        <div class="tun-group">
-          <button id="tunCloudflare" class="tun-btn" onclick="setTunnel('cloudflare')">Cloudflare</button>
-          <button id="tunFunnel" class="tun-btn" onclick="setTunnel('funnel')">Tailscale · persistent link</button>
-        </div>
-        <span id="tunError" style="font-size:12px; color:#e5484d;"></span>
+
+      <div class="trouble">
+        <span id="tunError" style="font-size:12px; color:var(--err-text);"></span>
         <button type="button" class="btn" id="tunReconnectBtn" style="display:none; padding:5px 10px; font-size:11.5px;" onclick="setTunnel('cloudflare')">Reconnect</button>
       </div>
-
-      <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
-        <span style="font-size:12px; color:var(--muted);">Server:</span>
-        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" aria-describedby="quickRestartText">Restart</button>
-        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" aria-describedby="fullRestartText">Restart completely</button>
-        <span id="restartMsg" role="status" style="font-size:12px; color:var(--muted);"></span>
-      </div>
-      <p class="restart-help"><strong>Restart:</strong> <span id="quickRestartText">Loading…</span></p>
-      <p class="restart-help"><strong>Restart completely:</strong> <span id="fullRestartText">Loading…</span></p>
 
       <div class="connectors-strip">
         <!-- Claude Web / Plugins -->
@@ -136,6 +122,26 @@
           </div>
         </a>
       </div>
+
+      <details class="conn-more" id="connMore">
+        <summary>Address service, new token, and restart</summary>
+      <div style="display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;">
+        <span style="font-size:12px; color:var(--muted);">Public address through:</span>
+        <div class="tun-group">
+          <button id="tunCloudflare" class="tun-btn" onclick="setTunnel('cloudflare')">Cloudflare</button>
+          <button id="tunFunnel" class="tun-btn" onclick="setTunnel('funnel')">Tailscale · persistent link</button>
+        </div>
+        <button type="button" class="btn btn-danger-ghost" style="padding:7px 12px; font-size:12px;" onclick="openRotateModal()" title="Generate a new master token immediately">Rotate Token</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
+        <span style="font-size:12px; color:var(--muted);">Server:</span>
+        <button type="button" class="btn" id="restartQuickBtn" style="padding:7px 12px; font-size:12px;" onclick="restartServer('soft')" aria-describedby="quickRestartText">Restart</button>
+        <button type="button" class="btn btn-danger-ghost" id="restartFullBtn" style="padding:7px 12px; font-size:12px;" onclick="confirmFullRestart()" aria-describedby="fullRestartText">Restart completely</button>
+        <span id="restartMsg" role="status" style="font-size:12px; color:var(--muted);"></span>
+      </div>
+      <p class="restart-help"><strong>Restart:</strong> <span id="quickRestartText">Loading…</span></p>
+      <p class="restart-help"><strong>Restart completely:</strong> <span id="fullRestartText">Loading…</span></p>
+      </details>
     </div>
 
     <!-- Card 2: Active Workspace (Left Column) -->
@@ -144,7 +150,7 @@
         <div class="card-title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           Active Project Workspace
-          <span class="title-sep">|</span><span class="folder-name mono" id="activeFolderName" title="">—</span>
+          <span class="title-sep" aria-hidden="true">|</span><span class="folder-name mono" id="activeFolderName" title="">—</span>
         </div>
       </div>
 
@@ -214,7 +220,7 @@
 
         <div class="toggle-item" data-tip="Removes the folder jail: the AI can reach the whole filesystem instead of just the project folder. Only for isolated VMs or a VPS. Dangerous on your main machine.">
           <div class="toggle-meta">
-            <div class="t-title" style="color: var(--err);">⚠ Allow Access Outside the Project</div>
+            <div class="t-title" style="color:var(--err-text);">⚠ Allow Access Outside the Project</div>
             <div class="t-desc">Turns the folder jail off: the AI can reach every file on this computer. <strong>Dangerous.</strong></div>
           </div>
           <label class="switch danger">
@@ -417,7 +423,7 @@
 <aside id="consoleDrawer" aria-hidden="true">
   <div class="drawer-head" style="margin-bottom:12px;">
     <h2 style="font-family:'JetBrains Mono',monospace;display:flex;align-items:center;gap:8px;color:#f5f0eb;">
-      <span style="color:var(--gold);">&gt;_</span> QuotaBridge Console
+      <span style="color:var(--gold-text);">&gt;_</span> QuotaBridge Console
     </h2>
     <div style="display:flex;gap:6px;">
       <button class="btn" type="button" style="padding:6px 10px;font-size:11px;" onclick="copyConsoleLog(this)">Copy</button>
@@ -799,7 +805,7 @@
 
 <div id="rotateTokenOverlay" onclick="if(event.target===this) closeRotateModal()">
   <div class="modal-card">
-    <h2 style="color:var(--err);">Rotate Master Token?</h2>
+    <h2 style="color:var(--err-text);">Rotate Master Token?</h2>
     <div class="modal-warn">
       <strong>Warning:</strong> Rotating immediately replaces your active Master Token. All existing <strong>Tailscale Funnel</strong> and <strong>Cloudflare</strong> direct token links (<code>/mcp/&lt;token&gt;</code>) will stop working and require updating.
     </div>
@@ -807,7 +813,7 @@
       <input type="checkbox" id="rotSeverAll" checked style="margin-top:2px;">
       <span>Sever all active connections &amp; revoke all OAuth clients/tokens (all connected Tailscale &amp; Cloudflare clients must re-login)</span>
     </label>
-    <div id="rotateModalMsg" style="font-size:12px;color:var(--err);margin-bottom:8px;"></div>
+    <div id="rotateModalMsg" style="font-size:12px;color:var(--err-text);margin-bottom:8px;"></div>
     <div style="display:flex;gap:10px;">
       <button type="button" class="btn" style="flex:1;" onclick="closeRotateModal()">Cancel</button>
       <button type="button" class="btn btn-danger-ghost" style="flex:1;background:rgba(239,68,68,.16);" onclick="confirmRotateToken(this)">Rotate Master Token Now</button>
@@ -829,7 +835,7 @@
     </div>
     <div id="revertModalList" class="revert-entry-list"></div>
     <div id="revertModalConflict" class="modal-warn" style="display:none;margin-top:10px;"></div>
-    <div id="revertModalError" style="font-size:12px;color:var(--err);margin-top:8px;"></div>
+    <div id="revertModalError" style="font-size:12px;color:var(--err-text);margin-top:8px;"></div>
     <div style="display:flex;gap:10px;margin-top:14px;">
       <button type="button" class="btn" style="flex:1;" onclick="closeRevertModal()">Cancel</button>
       <button type="button" class="btn btn-danger-ghost" id="revertModalConfirmBtn" style="flex:1;background:rgba(239,68,68,.16);" onclick="submitRevertModal(false, this)">Revert Selected</button>

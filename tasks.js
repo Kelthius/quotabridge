@@ -228,4 +228,4 @@ function checkReferences(dir, text) {
   return { checked, bad: bad.slice(0, 20) };
 }
 
-module.exports = { reviewTask, logTask, webPack, checkReferences, redact, isSecretFile, hasSecretFiles };
+module.exports = { reviewTask, logTask, webPack, listFiles, checkReferences, redact, isSecretFile, hasSecretFiles };

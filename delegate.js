@@ -17,7 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { git, killTree, STOP_WAIT_MS } = require('./safe-run');
-const { reviewTask, logTask, webPack, checkReferences, hasSecretFiles } = require('./tasks');
+const { reviewTask, logTask, webPack, listFiles, checkReferences, hasSecretFiles } = require('./tasks');
 const { KINDS, ORDER, chooseModel } = require('./routes');
 const webchat = require('./webchat');
 
@@ -442,6 +442,27 @@ function readTask(dir, id, full = false) {
   };
 }
 
+/**
+ * What was filled in when the task was started, to fill it in again. `source` says how the task was made;
+ * it is '' for tasks that were stored before this was recorded, and what is not known stays undefined.
+ */
+function readForm(dir, id) {
+  const { form: saved, kind } = readJsonFile(path.join(dir, taskAt(dir, id).rel, 'status.json')) || {};
+  const { task } = readTask(dir, id, true);
+  const text = v => (typeof v === 'string' && v.length <= 20000 ? v : undefined);
+  if (['task', 'review', 'log'].includes(saved?.source)) {
+    const files = Array.isArray(saved.files) ? saved.files.filter(f => text(f)) : undefined;
+    const log = text(saved.log);
+    return {
+      source: saved.source, kind: text(saved.kind) || '', text: saved.source === 'task' ? task.trim() : text(saved.text) || '', log, files, worker: text(saved.worker),
+      missing: [...(files || []), ...(log ? [log] : [])].filter((f) => { try { listFiles(dir, [f]); return false; } catch { return true; } })
+    };
+  }
+  // These two begin with words of our own, see tasks.js. They are never passed off as yours.
+  const made = /^Review the uncommitted changes in this project\./.test(task) ? 'review' : /^Explain what went wrong in the log /.test(task) ? 'log' : '';
+  return { source: '', kind: made || String(kind || ''), text: made ? undefined : task.trim(), missing: [] };
+}
+
 /** Newest first. Tasks of the same second are in the order of their random ending, always the same. */
 function taskIds(dir) {
   let names = [];
@@ -857,9 +878,9 @@ function uploadsOf(dir, id) {
   try { return { folder, names: fs.readdirSync(folder) }; } catch { return { folder, names: [] }; }
 }
 
-function preparePaste(dir, input) {
+function preparePaste(dir, input, form) {
   const pack = webPack(dir, input);
-  const task = createTask(dir, input.text.replaceAll('{{TASK_DIR}}/', ''), { state: 'web', pid: 0, write: false, worker: 'web' });
+  const task = createTask(dir, input.text.replaceAll('{{TASK_DIR}}/', ''), { state: 'web', pid: 0, write: false, worker: 'web', ...(form ? { form } : {}) });
   const file = path.join(dir, task.rel, 'for-web-chat.md');
   const content = pack.content + webchat.closing(task.id);
   fs.writeFileSync(file, content);
@@ -1047,5 +1068,5 @@ function start(argv) {
 
 module.exports = {
   UsageError, WORKERS, start, pluginVersions, ULTRA_TRIAL_END, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, preparePaste, uploadsOf, saveAnswer, readTask, listTasks, taskIds, needIds, deleteTasks, unfinishedDeletions, finishDeletions, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, preparePaste, uploadsOf, saveAnswer, readTask, readForm, listTasks, taskIds, needIds, deleteTasks, unfinishedDeletions, finishDeletions, saveStatus, taskAt, recentProjects, releaseLock
 };

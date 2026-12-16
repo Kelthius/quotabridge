@@ -129,7 +129,7 @@ window.fetch = async (u, o) => { const s = window.slow; const r = await real(u, 
     assert.fail(`${what}. Shown: ${await inPanel('return document.body.innerText')}`);
   };
   return {
-    ...dirs, inPanel, until, problems,
+    ...dirs, cdp, inPanel, until, problems,
     /** What the stand-in for your clipboard holds. */
     copied: text => fs.writeFileSync(path.join(root, 'clipboard.txt'), text),
     opened: () => { try { return fs.readFileSync(path.join(root, 'opened.txt'), 'utf8').split('\n').filter(Boolean); } catch { return []; } },
@@ -486,18 +486,18 @@ call = async (n) => { if (n !== 'panel_quota') return new Promise(() => {}); win
   await clock(10);
   assert.match(await inPanel(`return $('plans').textContent`), /Resets in 50 minutes/, 'counts down without asking');
   await draw(sample(-5, .9, at(60)));
-  assert.match(await inPanel(`return $('plans').textContent`), /0% left/, 'an older answer that comes late changes nothing');
+  assert.match(await inPanel(`return $('plans').textContent`), /nothing left/, 'an older answer that comes late changes nothing');
 
   // The reset passes: one check. It fails: the old number stays, marked, and blocks nothing. No further checks.
   await set('task', 'my draft');
-  assert.deepEqual(await clock(61), [1, 'warn', true]);
-  assert.match(await inPanel(`return $('quotaNote').textContent + $('plans').textContent`), /offline[^]*0% left/);
+  assert.deepEqual(await clock(61), [1, 'note warn', true]);
+  assert.match(await inPanel(`return $('quotaNote').textContent + $('plans').textContent`), /offline[^]*nothing left/);
   assert.equal(await inPanel(`return $('startButton').disabled`), false);
   for (const m of [62, 70, 500]) assert.equal((await clock(m))[0], 1);
   // The next one works.
   await inPanel(`window.next = ${JSON.stringify(sample(500, .8, 'no date', { search: ['gemini'] }))}; $('refresh').click(); $('refresh').click()`);
   await until(`/80% left/.test($('plans').textContent)`, 'new numbers');
-  assert.deepEqual(await clock(501), [2, '', false], 'two clicks ask once, and an odd date asks never');
+  assert.deepEqual(await clock(501), [2, 'note', false], 'two clicks ask once, and an odd date asks never');
   assert.deepEqual(await inPanel(`return [$('task').value, $('worker').value, $('quotaNote').textContent]`), ['my draft', 'auto', '']);
   // A date that is already over when it was read leads to nothing either.
   await draw(sample(502, .8, at(400)));
@@ -556,14 +556,15 @@ test('a draft survives going to another project and back, and is never overwritt
   await p.slow('');
 
   // Nothing is put over a draft that consists of a log file or files only.
+  const old = finished(A, 7, { state: 'failed', kind: 'search', form: { source: 'task', kind: 'search', worker: 'auto' } });
   for (const field of ['log', 'files']) {
     await set(field, 'x.txt');
-    await inPanel(`return useAgain('search', 'older words')`);
+    await inPanel(`return useAgain(${JSON.stringify(old)})`);
     assert.deepEqual(await inPanel(`return [$('task').value, $('${field}').value, /already writing/.test($('problem').textContent)]`), ['', 'x.txt', true]);
     await set(field, '');
   }
-  await inPanel(`$('formNote').textContent = 'Write the task first.'; $('formNote').className = 'bad'; return useAgain('search', 'older words')`);
-  assert.deepEqual(await inPanel(`return [$('task').value, $('formNote').className, $('problem').hidden, /back in the form/.test($('formNote').textContent)]`), ['older words', 'note', true, true]);
+  await inPanel(`$('formNote').textContent = 'Write the task first.'; $('formNote').className = 'bad'; return useAgain(${JSON.stringify(old)})`);
+  assert.deepEqual(await inPanel(`return [$('task').value, $('formNote').className, $('problem').hidden, /Nothing was started/.test($('formNote').textContent)]`), ['old task 7', 'note', true, true]);
   assert.deepEqual(p.problems, []);
 });
 
@@ -742,10 +743,11 @@ test('progress, earlier tries, and copying an answer', { skip }, async (t) => {
   await inPanel(`window.copied = ''; document.execCommand = () => { window.copied = document.querySelector('textarea[style*=fixed]').value; return true; };
 [...document.querySelectorAll('button')].find(b => b.textContent === 'Copy answer').click()`);
   assert.equal(await inPanel('return window.copied'), 'The answer');
-  await inPanel(`useAgain('edit', 'once more')`);
-  assert.deepEqual(await inPanel(`return [$('task').value, $('kind').value]`), ['once more', 'edit']);
-  await inPanel(`useAgain('search', 'another')`);
-  assert.equal(await inPanel(`return $('task').value`), 'once more', 'never over something you are writing');
+  const [edit, search] = [finished(A, 5, { state: 'failed', kind: 'edit', write: true }), finished(A, 6, { state: 'cancelled', kind: 'search' })];
+  await inPanel(`return useAgain('${edit}')`);
+  assert.deepEqual(await inPanel(`return [$('task').value, $('kind').value]`), ['old task 5', 'edit']);
+  await inPanel(`return useAgain('${search}')`);
+  assert.equal(await inPanel(`return $('task').value`), 'old task 5', 'never over something you are writing');
 
   // A missing entry is marked on its field, until you type.
   await p.touch();
@@ -761,9 +763,244 @@ test('progress, earlier tries, and copying an answer', { skip }, async (t) => {
   assert.deepEqual(texts, ['Resets in 3 hours', 'Resets in 20 minutes', 'Resets in 3 days', 'The reset time has passed. Press Refresh', '', '']);
   const limits = [{ window: 'weekly', left: 0.31, resets: null }, { window: '5h', left: 0.004, resets: 'x' }];
   await inPanel(`drawQuota(${JSON.stringify({ workers: [{ name: 'gemini', installed: true, note: '', limits }], orders: { search: [] } })})`);
-  assert.match(await inPanel(`return $('left').textContent`), /^Antigravity: Gemini: 31% left this week, under 1% left for 5 hours/);
+  assert.match(await inPanel(`return $('left').textContent`), /^Antigravity: Gemini31% left this week under 1% left for 5 hours/);
   assert.match(await inPanel(`return $('plans').textContent`), /Automatic leaves it out for now/);
-  assert.equal(p.tasks(A), 1);
+  assert.equal(p.tasks(A), 3);
+  assert.deepEqual(p.problems, []);
+});
+
+test('filters and search look through all tasks and never hide that something is running', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, B, inPanel, until, click } = p;
+  for (let n = 0; n < 130; n++) finished(A, 100 + n, { state: ['done', 'failed', 'cancelled', 'stopped', 'done'][n % 5], worker: n % 2 ? 'codex' : 'opencode', model: n === 3 ? '' : 'gpt-x' });
+  finished(A, 1, { state: 'web', worker: 'web' });
+  const running = finished(A, 2, { state: 'running', pid: process.pid, step: 'working' });
+  fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0070', 'task.md'), 'Why does a.*b (50%) "fail" <b>?');
+  fs.writeFileSync(path.join(A, '.delegate', '20260101000000-0071', 'status.json'), '{');
+  await p.slow('');
+  const ids = () => inPanel(`return [...document.querySelectorAll('#tasks .task')].map(b => b.dataset.focus)`);
+  const filter = async (group) => { await inPanel(`return document.querySelector('[data-group="${group}"]').onclick()`); };
+  const search = async (text) => { await inPanel(`$('search').value = ${JSON.stringify(text)}; $('search').dispatchEvent(new Event('input'))`); await until(`query.text === ${JSON.stringify(text)} && !polling`, 'searched'); };
+  await until(`last && !polling`, 'the first look');
+  await inPanel(`return poll()`);
+  await until(`last?.unread === 0 && last.tasks.length > 30`, 'the list');
+  assert.deepEqual(await inPanel(`return [...document.querySelectorAll('#filters button')].map(b => b.textContent)`), ['All 132', 'Running 1', 'Waiting 1', 'Completed 52', 'Failed 51', 'Other 27']);
+
+  // Older ones, page by page: none twice, none left out, also when a new one arrives in between.
+  let seen = await ids();
+  for (let i = 0; i < 10 && !await inPanel(`return $('older').hidden`); i++) {
+    if (i === 1) finished(A, 9000);
+    await click('older');
+    await until(`!polling && last.tasks.length > ${seen.length}`, 'more tasks');
+    seen = await ids();
+    assert.equal(new Set(seen).size, seen.length);
+  }
+  assert.equal(seen.length, 133, 'all of them');
+
+  // A filter shows what it says. Work under way is mentioned when it is hidden.
+  await filter('failed');
+  await until(`!polling && last.tasks.length === 30`, 'failed ones');
+  assert.deepEqual(await inPanel(`return [...new Set(last.tasks.map(t => t.state))].sort()`), ['failed', 'stopped']);
+  assert.match(await inPanel(`return $('found').textContent + $('hiddenText').textContent`), /51 of 133 tasks match.2 running or waiting tasks are not shown here/);
+  assert.equal(await inPanel(`return document.querySelector('[data-group="failed"]').ariaPressed`), 'true');
+  await click('clear');
+  await until(`/^Delete 1\\d\\d finished tasks from A\\? That is all of them, not only the ones shown/.test($('clear').textContent)`, 'the question is about the whole project');
+  await p.press('Show active');
+  await until(`!filtering() && last.tasks[0].id === ${JSON.stringify(running)}`, 'back to all');
+  assert.equal(await inPanel(`return $('clear').textContent`), 'Delete finished tasks', 'the question ended');
+
+  // Words are searched as they are, by every name a task shows.
+  for (const [text, n] of [['a.*b (50%) "fail" <b>?', 1], ['WHY DOES', 1], ['opencode go', 65], ['interrupted', 25], ['20260101000000-0080', 1], ['cannot be read', 1]]) {
+    await search(text);
+    assert.equal(await inPanel(`return last.matching`), n, text);
+  }
+  await search('nothing like this');
+  assert.deepEqual(await inPanel(`return [$('found').textContent, $('empty').hidden, $('showAll').hidden]`), ['No task matches. The project does have other tasks.', true, false]);
+  await search('');
+  // A task that changes under a filter is announced, and leaves the filter.
+  await filter('running');
+  await until(`!polling && last.tasks.length === 1`, 'the running one');
+  finished(A, 2);
+  await until(`last.tasks.length === 0 && $('news').textContent === 'Done: old task 2'`, 'finished');
+  // Another project begins without a filter.
+  await goTo(p, B);
+  assert.deepEqual(await inPanel(`return [filtering(), $('empty').hidden, $('finder').hidden]`), [false, false, true]);
+  assert.deepEqual(p.problems, []);
+});
+
+test('what you select, type, and focus survives news about other tasks', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until } = p;
+  const done = finished(A, 1);
+  const web = finished(A, 2, { state: 'web', worker: 'web' });
+  finished(A, 3, { state: 'running', pid: process.pid, step: 'choosing' });
+  await p.slow('');
+  await until(`last?.tasks.length === 3`, 'the list');
+  await p.touch();
+  if (!await inPanel(`return open.has('${web}')`)) await inPanel(`return toggle('${web}')`);
+  await inPanel(`return toggle('${done}')`);
+  await until(`/old answer/.test($('tasks').textContent) && $('answer-${web}')`, 'both are open');
+  await inPanel(`const a = $('answer-${web}'); a.value = 'half an answer'; a.dispatchEvent(new Event('input')); a.focus(); a.setSelectionRange(5, 7);
+const pre = document.querySelector('[aria-label="Answer"]'); window.pre = pre; window.area = a;`);
+  const state = () => inPanel(`const a = document.activeElement; return [a.id, a.value, a.selectionStart, a.selectionEnd]`);
+  // Another task moves on and a new one arrives.
+  finished(A, 3, { state: 'running', pid: process.pid, step: 'working', worker: 'codex' });
+  finished(A, 4, {}, '30');
+  await until(`last.tasks.length === 4 && last.tasks[0].step === 'working' && /Codex/.test($('tasks').textContent)`, 'the news');
+  assert.deepEqual(await state(), [`answer-${web}`, 'half an answer', 5, 7]);
+  assert.deepEqual(await inPanel(`return [window.pre.isConnected, window.area.isConnected]`), [true, true], 'not even drawn again');
+  await inPanel(`getSelection().selectAllChildren(window.pre)`);
+  finished(A, 5, {}, '31');
+  await until(`last.tasks.length === 5`, 'one more');
+  assert.equal(await inPanel(`return getSelection().toString().trim()`), 'old answer');
+  // This very task is drawn again: the caret comes back to its place.
+  await inPanel(`window.area.focus(); window.area.setSelectionRange(5, 7); notes.set(keyOf(folder, '${web}'), { text: 'Copied.' }); redraw()`);
+  assert.deepEqual(await state(), [`answer-${web}`, 'half an answer', 5, 7]);
+  assert.equal(await inPanel(`return window.area.isConnected`), false);
+  // Everything hidden opens with the keyboard, and stays open.
+  await inPanel(`document.querySelector('summary').click()`);
+  await until(`unfolded.size === 1`, 'the details are open');
+  await inPanel(`notes.delete(keyOf(folder, '${web}')); redraw()`);
+  assert.equal(await inPanel(`return document.querySelector('details').open`), true);
+  assert.deepEqual(p.problems, []);
+});
+
+test('the Gemini steps come in order, with the notices before the first one', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until } = p;
+  const web = finished(A, 2, { state: 'web', worker: 'web' });
+  await p.slow('');
+  await until(`last?.tasks.length === 1`, 'the list');
+  await only(p, web);
+  const text = () => inPanel(`return document.querySelector('.detail').innerText.replace(/\\s+/g, ' ')`);
+  assert.match(await text(), /Nothing is sent until you paste it.*temporary chat.*looks at your clipboard.*15 minutes.*Copy the task. Copy and open Gemini.*Paste it into Gemini.*and send it.*When Gemini is done.*Or paste the answer yourself.*Save answer/);
+  assert.doesNotMatch(await text(), /tokens|Show files to attach/);
+  const attach = async (names) => {
+    const at = path.join(A, '.delegate', web, 'attach-these');
+    fs.rmSync(at, { recursive: true, force: true });
+    fs.mkdirSync(at);
+    for (const name of names) fs.writeFileSync(path.join(at, name), 'x');
+    await inPanel(`packs.clear(); rows.clear(); redraw()`);
+    await only(p, web);
+  };
+  await attach(['one.png']);
+  assert.match(await text(), /do not send it yet.*Drag this file in as well, then send: one.png Show files to attach.*When Gemini is done/);
+  await attach(['a very long file name that does not fit into a narrow window without breaking.pdf', 'two.png']);
+  assert.match(await text(), /Drag these 2 files in/);
+  for (const w of [320, 480]) {
+    await p.width(w);
+    await until(`innerWidth === ${w}`, 'the width');
+    assert.equal(await inPanel(`return document.documentElement.scrollWidth > innerWidth`), false, `${w}px`);
+  }
+  await inPanel(`$('answer-${web}').value = 'By hand'; $('answer-${web}').dispatchEvent(new Event('input'))`);
+  await p.press('Save answer');
+  await until(`/By hand/.test($('tasks').textContent) && document.querySelector('#tasks .ok')`, 'saved');
+  assert.deepEqual(await inPanel(`return [drafts.size, notes.size, packs.size]`), [0, 0, 0]);
+  assert.deepEqual(p.problems, []);
+});
+
+test('View task goes to the task you started, and only when you ask', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, B, inPanel, until, set, click } = p;
+  for (let n = 0; n < 35; n++) finished(A, n);
+  await p.slow('');
+  await until(`!$('startButton').disabled && $('worker').options.length > 3 && last.tasks.length === 30`, 'ready');
+  await p.touch();
+  await set('worker', 'codex');
+  await set('task', 'look at this');
+  await click('startButton');
+  await until(`!$('viewTask').hidden && !starting`, 'the shortcut');
+  const id = await inPanel(`return started.id`);
+  assert.notEqual(await inPanel(`return document.activeElement.dataset.focus`), id, 'nothing jumps by itself');
+  await inPanel(`return document.querySelector('[data-group="failed"]')?.onclick()`);
+  await click('viewTask');
+  await until(`document.activeElement.dataset.focus === ${JSON.stringify(id)}`, 'the task has the focus');
+  assert.deepEqual(await inPanel(`return [document.activeElement.ariaExpanded, filtering()]`), ['true', false]);
+  // From another project: it says which one, and keeps the draft.
+  await goTo(p, B);
+  await set('task', 'a draft for B');
+  assert.equal(await inPanel(`return $('viewTask').textContent`), 'View task in A');
+  assert.equal(await inPanel(`return folder`), B);
+  await click('viewTask');
+  await until(`folder === ${JSON.stringify(A)} && document.activeElement.dataset.focus === ${JSON.stringify(id)}`, 'there');
+  assert.equal(await inPanel(`return $('task').value`), 'a draft for B');
+  assert.deepEqual(p.problems, []);
+});
+
+test('Reuse task fills the form in as you did, says what is missing, and starts nothing', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until, set } = p;
+  fs.writeFileSync(path.join(A, 'build.log'), 'Error: x');
+  fs.writeFileSync(path.join(A, 'a.txt'), 'x');
+  const form = () => inPanel(`return [$('kind').value, $('task').value, $('log').value, $('files').value, $('worker').value]`);
+  const reuse = async (status, text) => {
+    const id = finished(A, reuse.n = (reuse.n || 0) + 1, { state: 'failed', ...status });
+    if (text) fs.writeFileSync(path.join(A, '.delegate', id, 'task.md'), text);
+    await inPanel(`for (const x of ['task', 'log', 'files']) $(x).value = ''; $('kind').value = 'search'; showKind(); $('worker').value = 'opencode'; return useAgain('${id}')`);
+    return [await form(), await inPanel(`return $('problem').textContent + $('formNote').textContent`)];
+  };
+  await p.slow('');
+  await until(`!$('startButton').disabled && $('worker').options.length > 3`, 'ready');
+  const before = p.tasks(A);
+  for (const kind of ['search', 'think', 'edit', 'design']) {
+    // Another plan took over in the end. What you chose was Automatic.
+    const [got] = await reuse({ kind, worker: 'codex', form: { source: 'task', kind, worker: 'auto' } }, `do this\n\nand ${kind}`);
+    assert.deepEqual(got, [kind, `do this\n\nand ${kind}`, '', '', 'auto']);
+  }
+  let [got, said] = await reuse({ kind: 'review', form: { source: 'review', kind: 'review', text: 'the upload', worker: 'codex' } }, 'Review the uncommitted changes in this project.\n\nRead x');
+  assert.deepEqual(got, ['review', 'the upload', '', '', 'codex']);
+  assert.match(said, /as they are when you start/);
+  [got, said] = await reuse({ kind: 'log', form: { source: 'log', kind: 'log', text: 'why?', log: 'build.log', worker: 'auto' } }, 'Explain what went wrong in the log build.log.');
+  assert.deepEqual(got, ['log', 'why?', 'build.log', '', 'auto']);
+  assert.doesNotMatch(said, /Not found/);
+  [got, said] = await reuse({ state: 'done', worker: 'web', form: { source: 'task', kind: 'think', files: ['a.txt', 'gone.txt', '../outside.txt'], worker: 'web' } });
+  assert.deepEqual([got[0], got[3], got[4]], ['think', 'a.txt, gone.txt, ../outside.txt', 'web']);
+  assert.match(said, /Not found in this project any more, or not allowed: gone.txt, ..\/outside.txt/);
+  // Stored by an older version: what is not known is said, never made up.
+  [got, said] = await reuse({ kind: 'log', worker: 'codex' }, 'Explain what went wrong in the log build.log.\n\nRead .delegate/x/log.txt.');
+  assert.deepEqual(got, ['log', '', '', '', 'opencode']);
+  assert.match(said, /plan was not recorded.*did not record the log file/);
+  [got, said] = await reuse({ kind: 'review', worker: 'codex' }, 'Review the uncommitted changes in this project.\n\nRead .delegate/x/changes.diff completely.');
+  assert.deepEqual(got.slice(0, 2), ['review', '']);
+  [got, said] = await reuse({ kind: 'review', worker: 'codex' }, 'Check the login page');
+  assert.deepEqual(got.slice(0, 2), ['think', 'Check the login page'], 'not a review of your changes');
+  assert.match(said, /Check "What to do"/);
+  // A plan that is gone is shown as such, not replaced.
+  [got] = await reuse({ kind: 'search', form: { source: 'task', kind: 'search', worker: 'claude' } });
+  assert.equal(got[4], 'claude');
+  assert.match(await inPanel(`return $('target').textContent`), /not available/);
+  assert.deepEqual([p.tasks(A) - before - reuse.n, p.runs(A), await inPanel(`return last.watching`)], [0, 0, null], 'nothing started');
+  // The way through the page: the button, then Start.
+  await inPanel(`for (const x of ['task', 'log', 'files']) $(x).value = ''; return toggle('20260101000000-0001')`);
+  await until(`/old answer/.test($('tasks').textContent)`, 'open');
+  await p.press('Reuse task');
+  await until(`$('task').value === 'do this\\n\\nand search'`, 'filled in');
+  assert.equal(p.runs(A), 0);
+  assert.deepEqual(p.problems, []);
+});
+
+test('the quota comparison never promises more than the engine uses', { skip }, async (t) => {
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { inPanel, until } = p;
+  await p.slow('');
+  await until(`sampled && !loading`, 'ready');
+  const draw = (workers, orders = { search: [] }) => inPanel(`sampled = 0; drawQuota({ workers: ${JSON.stringify(workers)}, orders: ${JSON.stringify(orders)} }); return [...document.querySelectorAll('#left li')].map(x => x.innerText.replace(/\\s+/g, ' ').trim())`);
+  const w = (name, limits, over) => ({ name, installed: true, note: '', limits: limits.map(([window, left]) => ({ window, left, resets: null })), ...over });
+  assert.match((await draw([w('codex', [], { installed: false })]))[0], /^No plan is connected yet/);
+  assert.deepEqual(await draw([w('gemini', [['weekly', .319], ['5h', .0499]]), w('agy-claude', [['weekly', 0], ['monthly', .004]]), w('codex', []), w('claude', [['a new window', .6]])], { search: ['codex', 'claude'] }), [
+    'Antigravity: Gemini 31% left this week 4% left for 5 hours Automatic skips it',
+    'Antigravity: Claude/GPT nothing left this week under 1% left this month Automatic skips it',
+    'Codex Not known here', 'Claude Code 60% left a new window'
+  ]);
+  assert.match(await inPanel(`return $('plans').textContent`), /Almost or fully used up, so Automatic leaves it out/);
+  assert.equal(await inPanel(`return document.querySelector('meter').ariaLabel`), 'Antigravity: Gemini, Week: 31% left');
+  assert.deepEqual(await draw([w('gemini', [['weekly', .05]])], { search: ['gemini'] }), ['Antigravity: Gemini 5% left this week'], 'exactly the threshold is still used');
   assert.deepEqual(p.problems, []);
 });
 
@@ -793,7 +1030,7 @@ test('the dashboard says who can reach it, and its windows work with the keyboar
   const d = await openDashboard(t);
   if (!d) return t.skip('the browser did not start');
   const { problems, run, until, key } = d;
-  await until(`/ONLY THIS COMPUTER · ASKS BEFORE CHANGES/.test(document.getElementById('statusLine')?.textContent)`);
+  await until(`/^ONLINE · project · ONLY THIS COMPUTER$/.test(document.getElementById('statusLine')?.textContent)`);
   assert.equal(await run(`return document.getElementById('reachPill').textContent`), 'Only this computer');
   assert.deepEqual(await run(`return ['cloudflare', 'funnel'].map(m => [reachOf({ tunnelMode: m }).badge, reachOf({ tunnelMode: m, mcpBaseUrl: 'https://x/mcp' }).badge])`), Array(2).fill(['NO PUBLIC ADDRESS YET', 'PUBLIC ADDRESS']));
   await run(`closeIntro()`);
@@ -808,12 +1045,26 @@ test('the dashboard says who can reach it, and its windows work with the keyboar
   await key('Escape');
   await until(`document.activeElement.id === 'toolsCell'`);
 
+  // A window inside a window: Escape closes only the upper one, and the focus goes back to what opened it.
+  await run(`document.getElementById('profilesFab').focus()`);
+  await key('Enter');
+  await until(`document.activeElement.id === 'profilesDrawer'`);
+  await run(`const b = [...document.querySelectorAll('#profilesDrawer button')].find(b => b.offsetParent && /new|create|edit|customi/i.test(b.textContent)); b.id ||= 'openerForTest'; window.opener2 = b.id; b.focus()`);
+  await key('Enter');
+  await until(`document.activeElement.id === 'profileDetailDrawer'`);
+  await key('Escape');
+  await until(`document.activeElement.id === window.opener2`);
+  assert.equal(await run(`return document.getElementById('profilesDrawer').classList.contains('open')`), true);
+  await key('Escape');
+  await until(`document.activeElement.id === 'profilesFab'`);
+
   // A question never has the focus on its Yes button.
   await run(`document.getElementById('toolApprovalOverlay').style.display = 'flex'`);
   await until(`document.activeElement.id === 'toolApprovalOverlay'`);
   await run(`window.decided = 0; decideToolApproval = () => { window.decided++; }`);
   await key('Enter');
-  assert.equal(await run(`return window.decided`), 0);
+  await key('Escape');
+  assert.deepEqual(await run(`return [window.decided, document.getElementById('toolApprovalOverlay').style.display]`), [0, 'flex'], 'it stays until it is answered');
   assert.deepEqual(problems, []);
 });
 
@@ -829,13 +1080,16 @@ test('the dashboard says exactly what may run and what a restart does, and resta
   assert.equal(await commands({ disableShell: false, profilesSummary: { activeProfileShellDisabled: true } }), 'FREE SHELL BLOCKED');
   assert.equal(await commands({ readOnly: true, disableShell: false, presetsCount: 2 }), 'READ-ONLY, NO COMMANDS');
   assert.equal(await commands({ disableShell: false, profilesSummary: { activeProfileReadOnly: true } }), 'READ-ONLY, NO COMMANDS');
-  assert.match(await run(`return document.getElementById('statusLine').textContent`), /FREE SHELL BLOCKED$/);
+  assert.equal(await run(`return document.getElementById('policyLine').textContent`), 'ASKS BEFORE CHANGES · FREE SHELL BLOCKED');
   assert.deepEqual(await run(`return [reachOf(null).text, restartEffects(null).full]`), ['Checking…', ''], 'nothing is claimed before it is known');
 
   const full = mode => run(`return restartEffects({ tunnelMode: '${mode}' }).full`);
   assert.match(await full('none'), /on this computer stays the same/);
   assert.match(await full('funnel'), /Tailscale address stays the same/);
   assert.match(await full('cloudflare'), /public address changes/);
+  await run(`closeIntro(); document.querySelector('#connMore summary').focus()`);
+  await key('Enter');
+  await until(`document.getElementById('connMore').open`);
   for (const id of ['restartQuickBtn', 'restartFullBtn']) {
     assert.ok(await run(`const b = document.getElementById('${id}'); const text = document.getElementById(b.getAttribute('aria-describedby')); return text.offsetParent && text.textContent.length > 30`), 'the consequence is on the page, not only in a tooltip');
   }
@@ -860,7 +1114,12 @@ test('the dashboard fits phones, tablets, and small laptops', { skip }, async (t
   if (!d) return t.skip('the browser did not start');
   const { problems, run, until, key, width } = d;
   await run(`closeIntro()`);
-  for (const [w, h] of [[360, 800], [768, 1024], [1024, 768], [1366, 768]]) {
+  await width(1366, 768);
+  const [copy, workspace] = await run(`const r = id => document.getElementById(id).getBoundingClientRect().bottom; return [r('copyLinkBtn'), r('projectPath')]`);
+  assert.ok(copy < 768 && workspace < 768, `connection and workspace are visible without scrolling: ${copy}, ${workspace}`);
+  await run(`document.getElementById('connMore').open = true`);
+  // 683 × 384 is what a 1366 × 768 window has at 200% zoom.
+  for (const [w, h] of [[360, 800], [768, 1024], [1024, 768], [1366, 768], [1920, 1080], [683, 384]]) {
     await width(w, h, w < 800);
     // On a phone, content that is too wide makes the whole page wider, so this says what it is.
     await sleep(100);
@@ -891,4 +1150,81 @@ return r.left >= 0 && r.right <= innerWidth && (b === top || b.contains(top)) ? 
     await run(`scrollTo({ top: 0, behavior: 'instant' })`);
   }
   assert.deepEqual(problems, []);
+});
+
+// Runs in the page: every visible text whose contrast with what is behind it is below WCAG AA.
+const LOW_CONTRAST = `
+  const parse = c => { const m = c.match(/[\\d.]+/g).map(Number); const n = c.startsWith('color(') ? 255 : 1; return [m[0] * n, m[1] * n, m[2] * n, m[3] ?? 1]; };
+  const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const found = new Map();
+  for (const el of document.querySelectorAll('body *')) {
+    const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.data.trim()).join(' ').trim();
+    const style = getComputedStyle(el);
+    if (!text || el.closest('script, style, option, :disabled, [aria-disabled=true], .title-sep') || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !el.getClientRects().length) continue;
+    if (parse(style.webkitTextFillColor)[3] === 0) continue; // the name of the product, drawn as a picture
+    let opacity = 1;
+    const layers = [];
+    for (let n = el; n; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      opacity *= Number(s.opacity);
+      const stops = n === document.body ? null : s.backgroundImage.match(/(rgba?|color)\\([^)]+\\)/g);
+      layers.push(stops ? stops.map(parse) : [parse(s.backgroundColor)]);
+    }
+    // For a gradient, its worst colour counts.
+    let backs = [parse(getComputedStyle(document.body).backgroundColor)];
+    for (const layer of layers.reverse()) backs = backs.flatMap(b => layer.map(c => over(c, b)));
+    const color = parse(style.color);
+    color[3] *= opacity;
+    const worst = Math.min(...backs.map(b => ratio(over(color, b), b)));
+    const size = parseFloat(style.fontSize);
+    const need = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+    if (worst < need) found.set((el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + el.className) + ' ' + style.color, worst.toFixed(2) + ' ' + text.slice(0, 40));
+  }
+  return [...found].map(x => x.join(': '));`;
+
+test('text is readable in light and dark, and with the colours of the system', { skip }, async (t) => {
+  const media = (cdp, scheme, forced = 'none') => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'forced-colors', value: forced }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const p = await openPanel(t);
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until } = p;
+  const web = finished(A, 1, { state: 'web', worker: 'web' });
+  const failed = finished(A, 2, { state: 'failed', error: 'it broke' });
+  finished(A, 3);
+  finished(A, 4, { state: 'cancelled' });
+  finished(A, 5, { state: 'running', pid: process.pid, step: 'working' });
+  await p.slow('');
+  await until(`last && !polling && !$('startButton').disabled`, 'ready');
+  await inPanel(`return poll()`);
+  for (const id of [web, failed]) await inPanel(`return open.has('${id}') || toggle('${id}')`);
+  await inPanel(`$('problem').textContent = 'A problem'; $('formNote').textContent = 'A mistake'; $('formNote').className = 'bad'; document.querySelectorAll('details').forEach(d => { d.open = true; })`);
+  await until(`document.querySelectorAll('#tasks .detail').length >= 2`, 'open tasks');
+  for (const scheme of ['light', 'dark']) {
+    await media(p.cdp, scheme);
+    await until(`matchMedia('(prefers-color-scheme: ${scheme})').matches`, scheme);
+    assert.deepEqual(await inPanel(LOW_CONTRAST), [], `panel, ${scheme}`);
+  }
+  assert.deepEqual(p.problems, []);
+
+  const d = await openDashboard(t);
+  if (!d) return t.skip('the browser did not start');
+  await d.run(`closeIntro(); document.getElementById('connMore').open = true`);
+  for (const scheme of ['light', 'dark']) {
+    await media(d.cdp, scheme);
+    await d.until(`matchMedia('(prefers-color-scheme: ${scheme})').matches`);
+    for (const [open, close] of [['', ''], ['openSecurityDrawer()', 'closeSecurityDrawer()'], ['openToolList()', 'closeToolList()'], ['openPresetsDrawer()', 'closePresetsDrawer()'], ['openProfilesDrawer()', 'closeProfilesDrawer()'], ['openRotateModal()', 'closeRotateModal()']]) {
+      await d.run(open);
+      await sleep(600);
+      assert.deepEqual(await d.run(LOW_CONTRAST), [], `dashboard, ${scheme}, ${open || 'page'}`);
+      await d.run(close);
+      await sleep(400);
+    }
+  }
+  // Windows "contrast themes": the name stays visible, and the chosen option is not told by colour only.
+  await media(d.cdp, 'dark', 'active');
+  await d.until(`matchMedia('(forced-colors: active)').matches`);
+  assert.notEqual(await d.run(`return getComputedStyle(document.querySelector('.logo-mk')).webkitTextFillColor`), 'rgba(0, 0, 0, 0)');
+  assert.equal(await d.run(`return getComputedStyle(document.querySelector('.tun-btn.active')).outlineStyle`), 'solid');
+  assert.deepEqual(d.problems, []);
 });

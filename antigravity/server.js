@@ -75,7 +75,7 @@ function checkTask(task) {
 }
 
 /** `make` turns the checked folder into { text, attachment } for the ready-made tasks. */
-function startTask({ folder, task, worker, kind }, write, make) {
+function startTask({ folder, task, worker, kind, focus, log, question }, write, make) {
   // A worker that has this plugin as well must not pass its task on.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
   const dir = openFolder(folder);
@@ -85,7 +85,7 @@ function startTask({ folder, task, worker, kind }, write, make) {
     throw new InputError(`"worker" must be one of: auto, ${WORKER_NAMES.join(', ')}`);
   }
   const { text, attachment } = make ? make(dir) : { text: task };
-  const record = core.createTask(dir, text, { state: 'running', write }, attachment);
+  const record = core.createTask(dir, text, { state: 'running', write, form: formOf({ source: make ? kind : 'task', kind, text: kind === 'review' ? focus : question, log, worker: worker || 'auto' }) }, attachment);
   const args = [path.join(APP_DIR, 'quotabridge.js'), 'run', '--dir', dir, '--id', record.id, '--to', worker || 'auto'];
   // No worker named: the request came from a chat that most likely runs on Gemini already.
   if (!worker) args.push('--not', 'gemini');
@@ -107,6 +107,12 @@ function startTask({ folder, task, worker, kind }, write, make) {
   child.on('exit', code => finish(`Stopped unexpectedly (exit code ${code})`));
   return { dir, id: record.id };
 }
+
+/** Only what you filled in. The text of a plain task is already kept in its task.md. */
+const formOf = ({ source, kind, text, log, files, worker }) => ({
+  source, worker, ...(kind ? { kind } : {}), ...(source !== 'task' && text ? { text: String(text).slice(0, MAX_TASK_CHARS) } : {}),
+  ...(source === 'log' ? { log: String(log) } : {}), ...(source === 'task' && files ? { files } : {})
+});
 
 /** Clicking Stop again joins the attempt that is under way. After a failed one, it tries again. */
 function cancelTask(id) {
@@ -198,11 +204,11 @@ function historyOf(dir) {
 }
 
 /** Looking at a project is not choosing it: only `choose`, a click in the panel, opens one for tasks. */
-async function folderState(folder, { fromPanel = false, choose = false, keep = [] } = {}) {
+async function folderState(folder, { fromPanel = false, choose = false, ...view } = {}) {
   const recent = core.recentProjects();
   let current = folder || roots[0] || '';
   let problem = '';
-  let seen = { tasks: [], counts: {}, unread: 0 };
+  let seen = { tasks: [], also: [], more: 0, matching: 0, counts: {}, unread: 0 };
   let unfinished = [];
   if (current) {
     try {
@@ -210,7 +216,7 @@ async function folderState(folder, { fromPanel = false, choose = false, keep = [
       current = openFolder(current);
       const history = historyOf(current);
       await history.refresh();
-      seen = history.overview(keep);
+      seen = history.overview(view);
       seen.tasks = seen.tasks.map(t => ({ ...t, canCancel: children.has(t.id), stopping: !!children.get(t.id)?.stopping }));
       unfinished = core.unfinishedDeletions(current);
     } catch (e) { problem = e.message; current = ''; }
@@ -220,6 +226,7 @@ async function folderState(folder, { fromPanel = false, choose = false, keep = [
 
 // --- Tools -------------------------------------------------------------------
 
+const ids = description => ({ type: 'array', items: { type: 'string' }, description });
 const folderInput = { type: 'string', description: 'Full path of the project folder. Can be left out when one folder is open.' };
 const waitInput = { type: 'number', minimum: 0, maximum: MAX_WAIT_S, description: 'How long to wait for the answer (default 45).' };
 const taskInput = {
@@ -253,7 +260,7 @@ const delegate = (write, make, kind) => async (args) => {
 };
 
 /** Prepares a task for a person to copy. Nothing is sent from here. */
-async function prepareWebTask({ folder, task, files, source, log }) {
+async function prepareWebTask({ folder, task, files, source = 'task', log, kind }) {
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
   const dir = openFolder(folder);
   let input;
@@ -264,7 +271,7 @@ async function prepareWebTask({ folder, task, files, source, log }) {
     if (!Array.isArray(files) || !files.length || !files.every(f => typeof f === 'string' && f.trim())) throw new InputError('"files" needs at least one file or folder');
     input = { text: task, files };
   }
-  const made = core.preparePaste(dir, input);
+  const made = core.preparePaste(dir, input, formOf({ source, kind: source === 'task' ? kind : source, text: task, log, files, worker: 'web' }));
   const t = core.readTask(dir, made.id, true);
   return {
     content: [{ type: 'text', text: `Prepared ${made.files.length} files, about ${made.tokens} tokens. ${describeTask(t)}` }],
@@ -370,10 +377,16 @@ const TOOLS = [
   {
     name: 'panel_state',
     description: 'For the QuotaBridge panel: folders and tasks, without quota.',
-    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, choose: { type: 'boolean' }, keep: { type: 'array', items: { type: 'string' }, description: 'Tasks to include even if they are old' } }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, choose: { type: 'boolean' }, keep: ids('Tasks to include in any case'), follow: ids('Tasks whose state to tell even if they are not included'),
+      group: { type: 'string', enum: ['', 'running', 'waiting', 'completed', 'failed', 'other'] }, limit: { type: 'number' },
+      search: { type: 'object', properties: { text: { type: 'string' }, workers: ids('Plans whose name fits the text'), states: ids('States whose name fits the text') } } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
     _meta: appOnly,
-    async run({ folder, key, choose, keep }) { return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: await folderState(folder, { fromPanel: key === PANEL_KEY, choose: choose === true, keep: Array.isArray(keep) ? keep : [] }) }; }
+    async run({ folder, key, choose, keep, follow, group, search, limit }) {
+      const list = x => (Array.isArray(x) ? x : []);
+      const view = { keep: list(keep), follow: list(follow), group, search, limit: Math.min(Math.max(30, Number(limit) || 0), 10000) };
+      return { content: [{ type: 'text', text: 'Panel state' }], structuredContent: await folderState(folder, { fromPanel: key === PANEL_KEY, choose: choose === true, ...view }) };
+    }
   },
   {
     name: 'panel_quota',
@@ -388,11 +401,19 @@ const TOOLS = [
     description: 'For the QuotaBridge panel: prepares any task for Gemini web.',
     inputSchema: {
       type: 'object',
-      properties: { folder: folderInput, source: { type: 'string', enum: ['task', 'review', 'log'] }, task: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, log: { type: 'string' } },
+      properties: { folder: folderInput, source: { type: 'string', enum: ['task', 'review', 'log'] }, task: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, log: { type: 'string' }, kind: { type: 'string' } },
       additionalProperties: false
     },
     _meta: appOnly,
     run: prepareWebTask
+  },
+  {
+    name: 'panel_form',
+    description: 'For the QuotaBridge panel: what was filled in for a task, to fill it in again. Starts nothing.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    _meta: appOnly,
+    async run({ folder, id }) { return { content: [{ type: 'text', text: 'Form' }], structuredContent: core.readForm(openFolder(folder), id) }; }
   },
   {
     name: 'panel_web_text',

@@ -128,6 +128,10 @@ In the panel, choose the project folder and what to do, then start the task. Onl
 
 In a chat, Antigravity asks before it uses a tool. You can always allow `delegate_task`, `delegate_review`, `delegate_log`, and `delegate_web`, which are read-only. Keep the question for `delegate_edit`, which may change files.
 
+The task list has filters and a search through all tasks of the project, by title, plan, state, or number, but not in the answers. Running and waiting tasks that a filter hides are counted, with a button that shows them. **Delete finished tasks** always means the whole project, also while you filter.
+
+**Reuse task** fills in the form as it was when you started the task. It starts nothing, and it never replaces something you are writing. A review looks at the changes as they are then. Tasks from before 1.0.0-beta.6 did not record everything, so the panel says what to check.
+
 Tasks from a chat skip the Gemini group, because your chat most likely uses it already. Tasks from the panel may use every plan.
 
 To update, pull the repository and run `install antigravity` again. It starts the copy once to make sure it is complete. `setup --check` shows whether the installed version is up to date. To remove it, run `agy plugin uninstall quotabridge`.
