@@ -662,7 +662,7 @@ test('a project that was closed is no longer allowed, although the panel showed 
   fs.mkdirSync(other);
   const plugin = await connectAs(project, [project.dir, other]);
   const key = /PANEL_KEY = '([0-9a-f]{32})'/.exec((await plugin.request('resources/read', { uri: 'ui://quotabridge/panel.html' })).contents[0].text)[1];
-  assert.equal((await plugin.call('panel_state', { key, folder: other })).structuredContent.folder, other);
+  assert.equal((await plugin.call('panel_state', { key, folder: other })).structuredContent.folder, fs.realpathSync.native(other));
   await plugin.setFolders([project.dir]);
   const state = (await plugin.call('panel_state', { key, folder: other })).structuredContent;
   assert.deepEqual([state.folder, /is not open here/.test(state.problem)], ['', true]);

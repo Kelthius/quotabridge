@@ -88,6 +88,13 @@ window.fetch = async (u, o) => { const s = window.slow; const r = await real(u, 
     const { frameTree } = await cdp('Page.getFrameTree');
     frames = { top: frameTree.frame.id, child: frameTree.childFrames?.[0].frame.id };
   }
+  // The frame exists before the panel's own script has run in it.
+  for (let i = 0; ; i++) {
+    const r = await cdp('Runtime.evaluate', { expression: `document.readyState === 'complete' && typeof showTarget === 'function'`, contextId: contexts.get(frames.child) });
+    if (r?.result?.value === true) break;
+    assert.ok(i < 200, 'the panel loaded');
+    await sleep(50);
+  }
   const evaluate = frame => async (expression) => {
     const r = await cdp('Runtime.evaluate', { expression: `(() => { ${expression} })()`, returnByValue: true, awaitPromise: true, contextId: contexts.get(frames[frame]) });
     assert.ok(!r.exceptionDetails, r.exceptionDetails?.exception?.description);
