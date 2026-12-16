@@ -205,8 +205,8 @@ function createToolRegistry({
       const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
       throw new Error(`Tool "${name}" is not enabled in the active profile "${profile.name}".${hint}`);
     }
-    if (getDisabledTools().has(name)) throw new Error(`Tool "${name}" is currently disabled in the Easy MCP dashboard`);
-    if (name === 'set_project' && !isSkipJail()) throw new Error('set_project is disabled while the folder jail is on; switch projects in the Easy MCP dashboard');
+    if (getDisabledTools().has(name)) throw new Error(`Tool "${name}" is currently disabled in the QuotaBridge dashboard`);
+    if (name === 'set_project' && !isSkipJail()) throw new Error('set_project is disabled while the folder jail is on; switch projects in the QuotaBridge dashboard');
     if (effReadOnly && (tool.write || tool.shell || tool.preset || tool.profileExec)) {
       if (profile.readOnlyOverride === 'force_read_only' && !isReadOnly()) {
         throw new Error(`Active profile "${profile.name}" enforces Read-Only mode (file writes and command execution are blocked)`);
@@ -219,7 +219,7 @@ function createToolRegistry({
         const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
         throw new Error(`Tool "${name}" is disabled by the active profile "${profile.name}".${hint}`);
       }
-      throw new Error('Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Easy MCP dashboard.');
+      throw new Error('Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the QuotaBridge dashboard.');
     }
     const normalizedArgs = toolArgs === undefined ? {} : toolArgs;
     validateSchemaValue(normalizedArgs, tool.inputSchema, argFieldPrefix);
@@ -243,7 +243,7 @@ function createToolRegistry({
           const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
           throw new Error(`Tool "background_job" action "start" is disabled by the active profile "${profile.name}".${hint}`);
         }
-        throw new Error('Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Easy MCP dashboard.');
+        throw new Error('Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the QuotaBridge dashboard.');
       }
     }
     return { tool, normalizedArgs };

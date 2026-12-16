@@ -240,10 +240,10 @@ function assertSafeWin32Path(candidate, raw) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-project `.easy-mcpignore` custom Secret Guard rules
+// Per-project `.quotabridgeignore` custom Secret Guard rules
 // ---------------------------------------------------------------------------
 
-const PROJECT_IGNORE_BASENAME = '.easy-mcpignore';
+const PROJECT_IGNORE_BASENAME = '.quotabridgeignore';
 
 const MAX_IGNORE_FILE_BYTES = 256 * 1024;
 const MAX_IGNORE_RULES = 1000;
@@ -475,7 +475,7 @@ function createPathGuard({ getProjectRoot, isSkipJail, isDisableShell, isProtect
   }
 
   function secretGuardError(relLabel) {
-    return new Error(`Access to sensitive file "${relLabel}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Easy MCP dashboard if needed.`);
+    return new Error(`Access to sensitive file "${relLabel}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the QuotaBridge dashboard if needed.`);
   }
 
   function assertNotSensitive(abs) {
@@ -526,7 +526,7 @@ function createPathGuard({ getProjectRoot, isSkipJail, isDisableShell, isProtect
   }
 
   /**
-   * Blocks AI-driven mutation of `.easy-mcpignore`. Without this, a prompt-injected
+   * Blocks AI-driven mutation of `.quotabridgeignore`. Without this, a prompt-injected
    * client could empty the rules and then read the files they protect. Applies
    * regardless of shell scope or the Protect Secrets toggle: only the user, editing
    * the file outside MCP, may change it. Also covers the target of a symlinked rules file.
@@ -836,14 +836,14 @@ function hostAllowed(req, port, publicUrl) {
 const PRESET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 /**
- * Returns a copy of process.env with all EASY_MCP_* internal variables removed
- * so child shells, jobs, git, and presets cannot read EASY_MCP_TOKEN or config.
+ * Returns a copy of process.env with all QUOTABRIDGE_* internal variables removed
+ * so child shells, jobs, git, and presets cannot read QUOTABRIDGE_TOKEN or config.
  */
 function buildSafeChildEnv(baseEnv = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(baseEnv || {})) {
     if (v === undefined) continue;
-    if (/^EASY_MCP_/i.test(k)) continue;
+    if (/^QUOTABRIDGE_/i.test(k)) continue;
     out[k] = v;
   }
   return out;

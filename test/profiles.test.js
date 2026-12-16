@@ -35,20 +35,20 @@ async function waitForServer(baseUrl) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  throw new Error('Timed out waiting for Easy MCP server');
+  throw new Error('Timed out waiting for QuotaBridge server');
 }
 
 test('Phase 3: profile manager persists profiles.json, recovers from corruption, protects built-ins, and handles project auto-switch', (t) => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-home-'));
-  const projA = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-a-'));
-  const projB = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-b-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-home-'));
+  const projA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-a-'));
+  const projB = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-b-'));
   t.after(() => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
     fs.rmSync(projA, { recursive: true, force: true });
     fs.rmSync(projB, { recursive: true, force: true });
   });
 
-  const mgr = createProfileManager({ easyMcpHome: tmpHome });
+  const mgr = createProfileManager({ quotaBridgeHome: tmpHome });
   assert.equal(mgr.getActiveProfile().id, 'default');
   assert.ok(mgr.getProfile('default'));
   assert.ok(mgr.getProfile('csharp'));
@@ -83,7 +83,7 @@ test('Phase 3: profile manager persists profiles.json, recovers from corruption,
   assert.equal(mgr.getPinnedProfileIdForProject(projA), 'review-only');
 
   // Reload from disk verifies persistence
-  const mgr2 = createProfileManager({ easyMcpHome: tmpHome });
+  const mgr2 = createProfileManager({ quotaBridgeHome: tmpHome });
   assert.equal(mgr2.getActiveProfile().id, 'review-only');
   assert.deepEqual(mgr2.getProfile('review-only').toolPolicy.tools, ['read_file', 'search_files', 'git']);
 
@@ -131,7 +131,7 @@ test('Phase 3: profile manager persists profiles.json, recovers from corruption,
   const warnings = [];
   fs.writeFileSync(path.join(tmpHome, 'profiles.json'), '{not-valid-json', 'utf8');
   const mgr3 = createProfileManager({
-    easyMcpHome: tmpHome,
+    quotaBridgeHome: tmpHome,
     onLog: (lvl, msg) => warnings.push(`${lvl}:${msg}`)
   });
   assert.equal(mgr3.getActiveProfile().id, 'default');
@@ -140,8 +140,8 @@ test('Phase 3: profile manager persists profiles.json, recovers from corruption,
 });
 
 test('Phase 3: profile gating in tools/list, callToolDetailed, batch, OAuth scopes, and dotnet_* argv + execution', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-tools-'));
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-tools-home-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-tools-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-tools-home-'));
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(tmpHome, { recursive: true, force: true });
@@ -162,7 +162,7 @@ test('Phase 3: profile gating in tools/list, callToolDetailed, batch, OAuth scop
     fs.chmodSync(mockDotnet, 0o755);
   }
 
-  const profileMgr = createProfileManager({ easyMcpHome: tmpHome });
+  const profileMgr = createProfileManager({ quotaBridgeHome: tmpHome });
   let readOnly = false;
   let disableShell = false; // Global shell ON to verify profile still forces shell OFF
   const disabledTools = new Set();
@@ -351,9 +351,9 @@ test('Phase 3: profile gating in tools/list, callToolDetailed, batch, OAuth scop
 });
 
 test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, tools/list gating, and project auto-switch', async (t) => {
-  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-http-a-'));
-  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-http-b-'));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-http-home-'));
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-http-a-'));
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-http-b-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-http-home-'));
   const port = await getFreePort();
   const baseUrl = ['http:', '', `${LOOPBACK}:${port}`].join('/');
   const masterToken = 'profiles_test_master_token_1234567890';
@@ -366,7 +366,7 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
     '--enable-shell',
     '--no-tunnel'
   ], {
-    env: { ...process.env, EASY_MCP_HOME: home },
+    env: { ...process.env, QUOTABRIDGE_HOME: home },
     stdio: 'ignore'
   });
 
@@ -384,7 +384,7 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
   });
 
   const html = await waitForServer(baseUrl);
-  const adminMatch = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/);
+  const adminMatch = html.match(/<meta name="quotabridge-admin" content="([^"]+)">/);
   assert.ok(adminMatch, 'Expected admin meta token');
   const adminSecret = adminMatch[1];
 
@@ -392,7 +392,7 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
     const r = await fetch(`${baseUrl}${p}`, {
       method,
       headers: {
-        'X-Easy-Mcp-Admin': adminSecret,
+        'X-Quotabridge-Admin': adminSecret,
         ...(body ? { 'Content-Type': 'application/json' } : {})
       },
       ...(body ? { body: JSON.stringify(body) } : {})
@@ -428,7 +428,7 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
 
   // MCP initialize instructions announce C# / .NET profile and dotnet_* tools, and report v2.7.0
   const initRes = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', clientInfo: { name: 'test', version: '1.0' } } });
-  assert.equal(initRes.result.serverInfo.version, '2.7.1');
+  assert.equal(initRes.result.serverInfo.version, require('../package.json').version);
   assert.match(initRes.result.instructions, /Active profile: C# \/ \.NET/);
   assert.match(initRes.result.instructions, /dotnet_build/);
 
@@ -466,7 +466,7 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
   const swBack = await api('POST', '/api/set-project', { path: dirA });
   assert.equal(swBack.status, 200);
   const dashAfter = await api('GET', '/api/dashboard');
-  assert.equal(dashAfter.json.version, '2.7.1');
+  assert.equal(dashAfter.json.version, require('../package.json').version);
   assert.equal(dashAfter.json.profilesSummary.activeProfileId, 'csharp');
 
   // Reset built-in & delete custom profile
@@ -477,8 +477,8 @@ test('Phase 3: live server /api/profiles/* routes, MCP initialize instructions, 
 });
 
 test('Structured ecosystem profiles (Rust, Node.js, Python): argv builders, tool gating, package.json allowlist, and run-and-fix hints', async (t) => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-eco-home-'));
-  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-eco-proj-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-eco-home-'));
+  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-eco-proj-'));
   t.after(() => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
     fs.rmSync(projDir, { recursive: true, force: true });
@@ -489,7 +489,7 @@ test('Structured ecosystem profiles (Rust, Node.js, Python): argv builders, tool
     scripts: { hello: 'node -e "console.log(123)"', test: 'node --test' }
   }, null, 2));
 
-  const mgr = createProfileManager({ easyMcpHome: tmpHome });
+  const mgr = createProfileManager({ quotaBridgeHome: tmpHome });
   const guard = createPathGuard({
     getProjectRoot: () => projDir,
     isSkipJail: () => false,

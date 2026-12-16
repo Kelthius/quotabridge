@@ -6,14 +6,14 @@ It does not raise any limit. It spreads work over **your own** plans, through ea
 
 ## Two ways to delegate
 
-| | **A. Command line** (recommended) | **B. Web chat through Easy MCP** |
+| | **A. Command line** (recommended) | **B. Web chat through QuotaBridge** |
 |---|---|---|
-| How | `delegate.js` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through Easy MCP |
+| How | `quotabridge.js run` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through QuotaBridge |
 | Automatic? | Yes. Your AI assistant can do it for you | No. Someone must paste the prompt and approve changes |
 | Workers | Antigravity (`agy`), Codex (`codex`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT |
-| Needs Easy MCP running? | No | Yes, with a tunnel |
+| Needs QuotaBridge running? | No | Yes, with a tunnel |
 
-Easy MCP gives a web chat access to a folder. It cannot open a chat or send a message, so method B always needs a person.
+QuotaBridge gives a web chat access to a folder. It cannot open a chat or send a message, so method B always needs a person.
 
 ## Which plans give you extra quota?
 
@@ -43,7 +43,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, Git, and at least one of the
 Then check what is ready. Use the full path to your copy of this repository:
 
 ```bash
-node /path/to/easy-mcp/delegate.js quota
+node /path/to/quotabridge/quotabridge.js quota
 ```
 
 ```text
@@ -61,7 +61,7 @@ auto would try: codex, then gemini
 Install the skill into the app you work in most:
 
 ```bash
-node /path/to/easy-mcp/delegate.js install claude        # or: antigravity, codex
+node /path/to/quotabridge/quotabridge.js install claude        # or: antigravity, codex
 ```
 
 Start a new session in that app and ask in plain words:
@@ -76,17 +76,17 @@ Run these inside your project folder:
 
 ```bash
 # Read-only question; the tool picks the plan
-node /path/to/easy-mcp/delegate.js run "Review src/login.js for bugs. List path:line and the problem."
+node /path/to/quotabridge/quotabridge.js run "Review src/login.js for bugs. List path:line and the problem."
 
 # Choose who does it
-node /path/to/easy-mcp/delegate.js run --to gemini "Summarize docs/ in 10 bullet points."
+node /path/to/quotabridge/quotabridge.js run --to gemini "Summarize docs/ in 10 bullet points."
 
 # Allow edits, then check them
-node /path/to/easy-mcp/delegate.js run --write "Add tests for src/date.js. Change only the test/ folder."
+node /path/to/quotabridge/quotabridge.js run --write "Add tests for src/date.js. Change only the test/ folder."
 git diff
 ```
 
-Use `--file task.md` for long tasks and `--dir` for another folder. Run `delegate.js help` for every option.
+Use `--file task.md` for long tasks and `--dir` for another folder. Run `quotabridge.js help` for every option.
 
 ### How `auto` chooses
 
@@ -105,9 +105,9 @@ Only Antigravity reports its remaining quota to scripts. For Codex and Claude, l
 - It never reads login files. It also hides API-key variables such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the workers, so a task cannot use a pay-per-use key from your environment by mistake.
 - Tasks and answers stay in `.delegate/` inside the project, which Git ignores. Delete that folder whenever you like.
 
-`.easy-mcpignore` and the approval window protect the Easy MCP server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.
+`.quotabridgeignore` and the approval window protect the QuotaBridge server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.
 
-## B. Web chat through Easy MCP
+## B. Web chat through QuotaBridge
 
 Use this when a person has a web plan but none of the command-line apps.
 
@@ -123,7 +123,7 @@ Use this when a person has a web plan but none of the command-line apps.
 
 1. Start the server for one project:
    ```bash
-   node easy-mcp.js /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
    ```
 2. In the dashboard, copy the **URL Only · OAuth 2.1** address.
 3. Add it in the web app:
@@ -138,13 +138,13 @@ A free Cloudflare address changes when the tunnel restarts, and then you must co
 
 1. In your project folder, prepare it:
    ```bash
-   node /path/to/easy-mcp/delegate.js web "Review src/login.js for bugs. List path:line and the problem."
+   node /path/to/quotabridge/quotabridge.js web "Review src/login.js for bugs. List path:line and the problem."
    ```
 2. Paste the printed text into the web chat. In Gemini, type `@` first and pick the app.
 3. Keep the dashboard open and approve the write of `result.md`. Each approval expires after 2 minutes.
 4. When the chat says "done", print the answer with the command shown in step 1:
    ```bash
-   node /path/to/easy-mcp/delegate.js collect <id>
+   node /path/to/quotabridge/quotabridge.js collect <id>
    ```
 
 Your other assistant can read that short answer instead of all the files. If the chat changed code, check `git diff`, or use **Undo** in the dashboard.

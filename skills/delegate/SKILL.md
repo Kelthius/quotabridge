@@ -42,4 +42,4 @@ If it fails, report the reason. Do not retry the same brief more than once, and 
 ## Other commands
 
 - `{{DELEGATE}} quota` shows what is left and which worker would go first.
-- `{{DELEGATE}} web "task"` prepares a task for a web chat connected through Easy MCP. Give the printed text to the user to paste; you cannot send it. Afterwards run `collect <id>`.
+- `{{DELEGATE}} web "task"` prepares a task for a web chat connected through QuotaBridge. Give the printed text to the user to paste; you cannot send it. Afterwards run `collect <id>`.

@@ -13,7 +13,7 @@ const { createSnapshotStore } = require('../server/snapshots');
 const { createToolRegistry, sliceCommandOutput } = require('../server/tools');
 
 function setupWorkspace(t, files = {}, opts = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-out-budget-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-out-budget-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6 }));
   for (const [rel, body] of Object.entries(files)) {
     const full = path.join(dir, rel);
@@ -169,7 +169,7 @@ test('file_outline and readResource strictly obey 15,000 and 60,000 char caps', 
   assert.equal(outline.isError, false);
   assert.ok(outline.text.length <= 15000, `file_outline exceeded 15000: ${outline.text.length}`);
 
-  const res = await registry.readResource('easymcp://workspace/file/huge.txt');
+  const res = await registry.readResource('quotabridge://workspace/file/huge.txt');
   assert.ok(res.contents[0].text.length <= 60000, `readResource exceeded 60000: ${res.contents[0].text.length}`);
   assert.match(res.contents[0].text, /\[truncated at 60,000 chars/);
 });

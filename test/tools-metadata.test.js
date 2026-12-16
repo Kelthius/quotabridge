@@ -120,8 +120,8 @@ test('tool descriptions and schemas do not contain leaked deps.* references', ()
   }
 });
 
-test('readResource("easymcp://workspace/summary") works without ReferenceError', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-res-'));
+test('readResource("quotabridge://workspace/summary") works without ReferenceError', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-res-'));
   try {
     fs.writeFileSync(path.join(tmpDir, 'hello.txt'), 'hello\n', 'utf8');
     const pathGuard = createPathGuard(() => tmpDir, () => true);
@@ -143,7 +143,7 @@ test('readResource("easymcp://workspace/summary") works without ReferenceError',
       nextCallId: () => 'call-1'
     });
 
-    const res = await registry.readResource('easymcp://workspace/summary');
+    const res = await registry.readResource('quotabridge://workspace/summary');
     assert.ok(Array.isArray(res.contents) && res.contents.length === 1);
     assert.ok(typeof res.contents[0].text === 'string' && res.contents[0].text.length > 0);
   } finally {
@@ -163,7 +163,7 @@ test('execSearchProcess handles timeout cleanly without ReferenceError on killJo
 });
 
 test('write_file and edit_file handle files exceeding MAX_SINGLE_SNAPSHOT_BYTES without ReferenceError', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-snap-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-snap-'));
   try {
     const filePath = path.join(tmpDir, 'big.txt');
     fs.writeFileSync(filePath, 'line one\nline two\nline three\nline four\n', 'utf8');

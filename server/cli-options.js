@@ -7,7 +7,7 @@ const SWITCHES = [
   '--rotate-token', '--check-updates'
 ];
 
-const HELP = `Usage: node easy-mcp.js [project-folder] [options]
+const HELP = `Usage: node quotabridge.js serve [project-folder] [options]
 
 Connection:
   --port <n>                  Local port (default 9494)
@@ -20,7 +20,7 @@ Connection:
 Protection:
   --read-only                 Turn off every tool that changes files or runs commands
   --confirm-writes            Ask in the dashboard before each change
-  --audit-log                 Record tool calls in ~/.easy-mcp/audit.jsonl
+  --audit-log                 Record tool calls in ~/.quotabridge/audit.jsonl
   --rotate-token              Create a new master token and sign out all clients
 
 All options: docs/CLI_OPTIONS.md`;
@@ -46,7 +46,7 @@ function checkCliOptions(argv) {
 }
 
 function fail(message) {
-  console.error(`${message}\nNothing was started. Run "node easy-mcp.js --help" to see the options.`);
+  console.error(`${message}\nNothing was started. Run "node quotabridge.js serve --help" to see the options.`);
   process.exit(2);
 }
 

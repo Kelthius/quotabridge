@@ -8,7 +8,7 @@ const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { rankWorkers, parseArgs } = require('../delegate');
 
-const SCRIPT = path.join(__dirname, '..', 'delegate.js');
+const SCRIPT = path.join(__dirname, '..', 'quotabridge.js');
 const DAY = 24 * 3600e3;
 
 /** A project plus a fake `codex` whose behaviour is the given JavaScript. */
@@ -32,7 +32,7 @@ ${codexJs}`);
   fs.writeFileSync(path.join(bin, 'codex.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
   fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
   const env = { ...process.env, HOME: home, USERPROFILE: home, OPENAI_API_KEY: 'sk-should-not-leak' };
-  delete env.EASY_MCP_DELEGATED;
+  delete env.QUOTABRIDGE_DELEGATED;
   const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path');
   const gitDir = path.dirname(execFileSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0]);
   env[pathKey] = [bin, gitDir, ...(process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32')] : ['/bin'])].join(path.delimiter);
@@ -81,7 +81,7 @@ test('failures, timeouts, parallel writers, and nested delegation are refused cl
   const t0 = Date.now();
   assert.match(run(['run', '--to', 'codex', '--timeout', '0.03', 'HANG']).stderr, /timed out/);
   assert.ok(Date.now() - t0 < 20000);
-  assert.match(run(['run', 'x'], { env: { EASY_MCP_DELEGATED: '1' } }).stderr, /already a delegated task/);
+  assert.match(run(['run', 'x'], { env: { QUOTABRIDGE_DELEGATED: '1' } }).stderr, /already a delegated task/);
   const lock = path.join(dir, '.delegate', 'write.lock');
   fs.writeFileSync(lock, String(process.pid));
   assert.match(run(['run', '--to', 'codex', '--write', 'x']).stderr, /still running/);

@@ -195,7 +195,7 @@ const tools = [
 
       friendlyName: "Run Allowlisted Preset",
 
-      summary: "Run a human-allowlisted preset command from ~/.easy-mcp/config.json.",
+      summary: "Run a human-allowlisted preset command from ~/.quotabridge/config.json.",
 
       annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false},
 
@@ -206,7 +206,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a human-allowlisted preset command from ~/.easy-mcp/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 10s, max 25s) detach to background_job — poll background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a human-allowlisted preset command from ~/.quotabridge/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 10s, max 25s) detach to background_job — poll background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
       inputSchema: {
         type: 'object',
         properties: {

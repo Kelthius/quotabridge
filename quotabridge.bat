@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-node easy-mcp.js %*
+node quotabridge.js serve %*
 pause

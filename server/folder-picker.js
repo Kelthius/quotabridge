@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$initDir = $env:EASY_MCP_PICK_INIT
+$initDir = $env:QUOTABRIDGE_PICK_INIT
 $f = New-Object System.Windows.Forms.Form
 $f.TopMost = $true
 $f.StartPosition = 'CenterScreen'
@@ -29,7 +29,7 @@ try {
 using System;
 using System.Runtime.InteropServices;
 
-public static class EasyMcpModernFolderPicker {
+public static class QuotaBridgeModernFolderPicker {
   [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
   private class FileOpenDialogRCW {}
 
@@ -107,7 +107,7 @@ public static class EasyMcpModernFolderPicker {
 }
 '@
   $cancelled = $false
-  $picked = [EasyMcpModernFolderPicker]::Pick($f.Handle, 'Select project folder', $initDir, [ref]$cancelled)
+  $picked = [QuotaBridgeModernFolderPicker]::Pick($f.Handle, 'Select project folder', $initDir, [ref]$cancelled)
   if ($cancelled) { exit 2 }
   if ($picked) { [Console]::Out.Write($picked); exit 0 }
   exit 2
@@ -137,7 +137,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$initDir = $env:EASY_MCP_PICK_INIT
+$initDir = $env:QUOTABRIDGE_PICK_INIT
 $f = New-Object System.Windows.Forms.Form
 $f.TopMost = $true
 $f.StartPosition = 'CenterScreen'
@@ -154,7 +154,7 @@ try {
 using System;
 using System.Runtime.InteropServices;
 
-public static class EasyMcpModernFilePicker {
+public static class QuotaBridgeModernFilePicker {
   [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
   private class FileOpenDialogRCW {}
 
@@ -232,7 +232,7 @@ public static class EasyMcpModernFilePicker {
 }
 '@
   $cancelled = $false
-  $picked = [EasyMcpModernFilePicker]::Pick($f.Handle, 'Select CLI executable', $initDir, [ref]$cancelled)
+  $picked = [QuotaBridgeModernFilePicker]::Pick($f.Handle, 'Select CLI executable', $initDir, [ref]$cancelled)
   if ($cancelled) { exit 2 }
   if ($picked) { [Console]::Out.Write($picked); exit 0 }
   exit 2
@@ -262,7 +262,7 @@ public static class EasyMcpModernFilePicker {
 function runNativePicker(candidates, initDir, logTag, { signal, timeoutMs = 90000 } = {}) {
   if (activePicker) return Promise.resolve({ status: 'busy', path: null });
   return new Promise((resolve) => {
-    const pickerEnv = { ...process.env, EASY_MCP_PICK_INIT: initDir };
+    const pickerEnv = { ...process.env, QUOTABRIDGE_PICK_INIT: initDir };
     let settled = false, timedOut = false, aborted = false;
     let currentChild = null;
     const finish = (result) => {
@@ -339,7 +339,7 @@ function pickFolderNative(initialRoot, { signal, timeoutMs = 90000 } = {}) {
   } else if (process.platform === 'darwin') {
     candidates.push({
       file: 'osascript',
-      args: ['-e', 'set initPath to system attribute "EASY_MCP_PICK_INIT"\ntry\nPOSIX path of (choose folder with prompt "Select project folder" default location (POSIX file initPath))\non error number -128\nerror number -128\non error\nPOSIX path of (choose folder with prompt "Select project folder")\nend try']
+      args: ['-e', 'set initPath to system attribute "QUOTABRIDGE_PICK_INIT"\ntry\nPOSIX path of (choose folder with prompt "Select project folder" default location (POSIX file initPath))\non error number -128\nerror number -128\non error\nPOSIX path of (choose folder with prompt "Select project folder")\nend try']
     });
   } else {
     const initSlash = initDir.endsWith('/') ? initDir : initDir + '/';
@@ -363,7 +363,7 @@ function pickFileNative(initialRoot, { signal, timeoutMs = 90000 } = {}) {
   } else if (process.platform === 'darwin') {
     candidates.push({
       file: 'osascript',
-      args: ['-e', 'set initPath to system attribute "EASY_MCP_PICK_INIT"\ntry\nPOSIX path of (choose file with prompt "Select CLI executable" default location (POSIX file initPath))\non error number -128\nerror number -128\non error\nPOSIX path of (choose file with prompt "Select CLI executable")\nend try']
+      args: ['-e', 'set initPath to system attribute "QUOTABRIDGE_PICK_INIT"\ntry\nPOSIX path of (choose file with prompt "Select CLI executable" default location (POSIX file initPath))\non error number -128\nerror number -128\non error\nPOSIX path of (choose file with prompt "Select CLI executable")\nend try']
     });
   } else {
     const initSlash = initDir.endsWith('/') ? initDir : initDir + '/';

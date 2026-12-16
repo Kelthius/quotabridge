@@ -1,4 +1,4 @@
-const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="easy-mcp-admin"]')?.content) || '';
+const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="quotabridge-admin"]')?.content) || '';
 
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
@@ -1137,7 +1137,7 @@ async function submitRevertModal(force, btn){
     if (entryIndices) payload.entryIndices = entryIndices;
     const res = await fetch('/api/revert-call', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(payload)
     });
     const out = await res.json();
@@ -1203,7 +1203,7 @@ async function openLiveCall(id){
   overlay.style.display = 'block';
   syncBodyScrollLock();
   try {
-    const r = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const r = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Quotabridge-Admin': ADMIN } });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Not found');
     if (d.detachedJobId) return openJobLogs(d.detachedJobId);
@@ -1251,7 +1251,7 @@ async function openLiveCall(id){
       if (document.hidden || inFlight || !activeDrawerPoll || activeDrawerPoll.kind !== 'live-call' || activeDrawerPoll.targetId !== id) return;
       inFlight = true;
       try {
-        const pr = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+        const pr = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Quotabridge-Admin': ADMIN } });
         if (!activeDrawerPoll || activeDrawerPoll.kind !== 'live-call' || activeDrawerPoll.targetId !== id) return;
         const pd = await pr.json();
         if (!pr.ok) { stopDrawerPoll(); return; }
@@ -1298,7 +1298,7 @@ async function openCallDetail(id, opts){
   overlay.style.display = 'block';
   syncBodyScrollLock();
   try {
-    const r = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const r = await fetch('/api/call-details?id=' + encodeURIComponent(id), { headers: { 'X-Quotabridge-Admin': ADMIN } });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Not found');
     if (d.running) return openLiveCall(id);
@@ -1396,7 +1396,7 @@ async function toggleSingleTool(name, enabled){
   try {
     await fetch('/api/tools', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ name, enabled })
     });
     await tick();
@@ -1409,7 +1409,7 @@ async function toggleToolCategory(category, enabled){
   try {
     await fetch('/api/tools', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ category, enabled })
     });
     await tick();
@@ -1713,7 +1713,7 @@ async function clearConsoleLog(btn){
   try {
     await fetch('/api/clear-console', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: '{}'
     });
     prevConsoleKey = '';
@@ -2138,7 +2138,7 @@ async function loadPresetSuggestions(){
   if (!box) return;
   box.innerHTML = '<div class="muted" style="font-size:11.5px;">Scanning project manifests…</div>';
   try {
-    const res = await fetch('/api/presets/suggestions', { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const res = await fetch('/api/presets/suggestions', { headers: { 'X-Quotabridge-Admin': ADMIN } });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Failed to scan');
     lastPresetSuggestions = Array.isArray(d.suggestions) ? d.suggestions : [];
@@ -2259,7 +2259,7 @@ function defaultCliToolDraft(){
 
 async function refreshProfilesMetaFromApi(){
   try {
-    const res = await fetch('/api/profiles', { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const res = await fetch('/api/profiles', { headers: { 'X-Quotabridge-Admin': ADMIN } });
     if (!res.ok) return;
     const d = await res.json();
     if (d && d.cliPathStatuses && typeof d.cliPathStatuses === 'object') {
@@ -2301,7 +2301,7 @@ function getProfilesState(d){
   return { activeProfileId: 'default', autoSwitchByProject: false, projectDefaults: {}, profiles: {}, profilesList: [] };
 }
 
-const DEFAULT_DISABLE_SHELL_TIP = 'Shell is off by default. The model reasons and searches on its own cloud VM; Easy MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.';
+const DEFAULT_DISABLE_SHELL_TIP = 'Shell is off by default. The model reasons and searches on its own cloud VM; QuotaBridge only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.';
 
 function getDisableShellControlState(d){
   const sum = (d && d.profilesSummary) || {};
@@ -2948,7 +2948,7 @@ async function browseCliExecutablePath(btn){
     const curPath = (document.getElementById('cliFormPath')?.value || '').trim();
     const res = await fetch('/api/pick-file', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(curPath ? { initialDir: curPath } : {})
     });
     const d = await res.json();
@@ -2990,7 +2990,7 @@ async function stopCliReplSession(key, btn){
   try {
     const res = await fetch('/api/cli/repl-stop', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ key })
     });
     const d = await res.json();
@@ -3334,7 +3334,7 @@ async function browseProfilePathInput(inputId, btn, label){
     const curPath = (document.getElementById(inputId)?.value || '').trim();
     const res = await fetch('/api/pick-file', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(curPath && /[\\/]/.test(curPath) ? { initialDir: curPath } : {})
     });
     const d = await res.json();
@@ -3368,7 +3368,7 @@ async function activateProfileById(id, btn){
   try {
     const res = await fetch('/api/profiles/activate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     const d = await res.json();
@@ -3396,7 +3396,7 @@ async function saveProfileEditor(btn){
   try {
     const res = await fetch('/api/profiles/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ profile: profileEditorDraft })
     });
     const d = await res.json();
@@ -3459,7 +3459,7 @@ async function createNewProfileFromTemplate(btn){
   try {
     const res = await fetch('/api/profiles/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ profile })
     });
     const d = await res.json();
@@ -3494,7 +3494,7 @@ async function duplicateProfileById(id, btn){
   try {
     const res = await fetch('/api/profiles/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ profile: copy })
     });
     const d = await res.json();
@@ -3517,7 +3517,7 @@ async function deleteProfileById(id, btn){
   try {
     const res = await fetch('/api/profiles/delete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     const d = await res.json();
@@ -3542,7 +3542,7 @@ async function resetProfileById(id, btn){
   try {
     const res = await fetch('/api/profiles/reset', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     const d = await res.json();
@@ -3569,7 +3569,7 @@ async function toggleProfileAutoSwitch(checked){
   try {
     await fetch('/api/profiles/project-binding', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ autoSwitchByProject: !!checked })
     });
     prevProfilesDrawerKey = '';
@@ -3586,7 +3586,7 @@ async function togglePinCurrentProjectProfile(btn){
   try {
     await fetch('/api/profiles/project-binding', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(isPinned ? { unpinCurrentProject: true } : { pinCurrentProject: true })
     });
     prevProfilesDrawerKey = '';
@@ -3623,7 +3623,7 @@ async function savePresetForm(btn){
     };
     const res = await fetch('/api/presets/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(payload)
     });
     const d = await res.json();
@@ -3668,7 +3668,7 @@ async function deletePreset(scope, name, btn){
   try {
     const res = await fetch('/api/presets/delete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ scope, name })
     });
     const d = await res.json();
@@ -3694,7 +3694,7 @@ async function testPreset(scope, name, btn){
   try {
     const res = await fetch('/api/presets/test', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ scope, name })
     });
     const d = await res.json();
@@ -3723,7 +3723,7 @@ async function addSuggestedPreset(idx, btn){
   try {
     const res = await fetch('/api/presets/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ scope: 'project', name: s.name, argv: s.argv })
     });
     const d = await res.json();
@@ -3774,7 +3774,7 @@ async function addSavedKey(btn){
   try {
     const res = await fetch('/api/keys/add', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ name, token, activate: actEl ? actEl.checked : true })
     });
     const d = await res.json();
@@ -3794,7 +3794,7 @@ async function selectSavedKey(id, btn){
   try {
     const res = await fetch('/api/keys/select', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     const d = await res.json();
@@ -3814,7 +3814,7 @@ async function deleteSavedKey(id, btn){
   try {
     const res = await fetch('/api/keys/delete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     const d = await res.json();
@@ -3858,7 +3858,7 @@ async function confirmRotateToken(btn){
   try {
     const res = await fetch('/api/keys/rotate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ revokeOAuthAndSessions: sever, saveToActiveKey: true })
     });
     const d = await res.json();
@@ -3944,17 +3944,17 @@ function pendingApprovalAlert(d){
   const oauth = (d && d.pendingOAuthRequests) || [];
   const tools = (d && d.pendingToolApprovals) || [];
   const count = oauth.length + tools.length;
-  if (!count) return { ids: [], title: 'Easy MCP', body: '' };
+  if (!count) return { ids: [], title: 'QuotaBridge', body: '' };
   const what = oauth.length ? 'sign-in code ' + oauth[0].verifyCode : tools[0].tool;
   return {
     ids: oauth.map(r => r.reqId).concat(tools.map(t => t.id)),
-    title: '(' + count + ') Approval needed: ' + what + ' — Easy MCP',
+    title: '(' + count + ') Approval needed: ' + what + ' — QuotaBridge',
     body: oauth.length
       ? 'An AI client wants to sign in. Check the code in the dashboard.'
       : tools[0].tool + ' is waiting for your approval. It is denied automatically after 2 minutes.'
   };
 }
-const DESKTOP_ALERTS_KEY = 'emcp-desktop-alerts';
+const DESKTOP_ALERTS_KEY = 'qb-desktop-alerts';
 let alertedApprovalIds = new Set();
 function desktopAlertsOn(){
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
@@ -3967,7 +3967,7 @@ function renderApprovalAlert(d){
   alertedApprovalIds = new Set(alert.ids);
   if (!isNew || !desktopAlertsOn() || (!document.hidden && document.hasFocus())) return;
   try {
-    const n = new Notification('Easy MCP: approval needed', { body: alert.body, tag: 'easy-mcp-approval', renotify: true, requireInteraction: true });
+    const n = new Notification('QuotaBridge: approval needed', { body: alert.body, tag: 'quotabridge-approval', renotify: true, requireInteraction: true });
     n.onclick = () => { window.focus(); n.close(); };
   } catch (e) {
     console.error('Desktop notification failed', e);
@@ -4050,7 +4050,7 @@ async function decideOAuth(decision, btn){
   try {
     await fetch('/api/oauth/decide', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ reqId, decision })
     });
     prevPendingOAuthKey = '';
@@ -4101,7 +4101,7 @@ async function loadApprovalDetails(id){
   argsEl.textContent = 'Loading…';
   updateApprovalMore();
   try {
-    const res = await fetch('/api/approvals/details?id=' + encodeURIComponent(id), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const res = await fetch('/api/approvals/details?id=' + encodeURIComponent(id), { headers: { 'X-Quotabridge-Admin': ADMIN } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const details = await res.json();
     if (prevPendingToolId !== id) return;
@@ -4147,7 +4147,7 @@ async function decideToolApproval(decision, btn){
   try {
     await fetch('/api/approvals/decide', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id, decision })
     });
     prevPendingToolId = '';
@@ -4170,7 +4170,7 @@ function renderHardeningControls(d){
   if (pi) {
     const info = d.projectIgnore || { active: false, count: 0 };
     pi.style.color = info.problem ? 'var(--err)' : '';
-    pi.textContent = info.problem ? '.easy-mcpignore: BROKEN, file access blocked' : info.active ? ('.easy-mcpignore: ' + info.count + ' rule' + (info.count === 1 ? '' : 's')) : '.easy-mcpignore: none';
+    pi.textContent = info.problem ? '.quotabridgeignore: BROKEN, file access blocked' : info.active ? ('.quotabridgeignore: ' + info.count + ' rule' + (info.count === 1 ? '' : 's')) : '.quotabridgeignore: none';
   }
   const list = Array.isArray(d.ephemeralTokens) ? d.ephemeralTokens : [];
   const meta = document.getElementById('ephemeralTokensMeta');
@@ -4215,7 +4215,7 @@ async function mintEphemeralToken(btn){
   try {
     const res = await fetch('/api/ephemeral-tokens/create', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ label, scope, ttlMinutes })
     });
     const out = await res.json();
@@ -4241,7 +4241,7 @@ async function revokeEphemeralToken(id, btn){
   try {
     await fetch('/api/ephemeral-tokens/revoke', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ id })
     });
     prevEphemeralKey = '';
@@ -4257,7 +4257,7 @@ async function setTunnel(mode){
   if (rb) rb.style.display = 'none';
   await fetch('/api/set-tunnel', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
     body: JSON.stringify({ mode })
   });
   tick();
@@ -4274,7 +4274,7 @@ async function restartServer(mode){
   try {
     const res = await fetch('/api/restart', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ mode })
     });
     const d = await res.json();
@@ -4330,7 +4330,7 @@ async function setProject(pathOverride){
   if (!p) return;
   const res = await fetch('/api/set-project', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
     body: JSON.stringify({ path: p })
   });
   const d = await res.json();
@@ -4349,7 +4349,7 @@ async function pickFolder(btn){
   try {
     const res = await fetch('/api/pick-folder', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: '{}'
     });
     const d = await res.json();
@@ -4377,7 +4377,7 @@ async function saveSetting(key, value){
     body[key] = value;
     await fetch('/api/settings', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify(body)
     });
     tick();
@@ -4438,7 +4438,7 @@ async function toggleJail(checked){
 async function stopJob(id){
   await fetch('/api/stop-job', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
     body: JSON.stringify({ id })
   });
   tick();
@@ -4449,7 +4449,7 @@ async function clearSessions(btn){
   try {
     await fetch('/api/clear-sessions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: '{}'
     });
     tick();
@@ -4475,7 +4475,7 @@ async function revokeOAuth(btn){
   try {
     await fetch('/api/revoke-oauth', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: '{}'
     });
     tick();
@@ -4490,7 +4490,7 @@ async function revokeOAuthClient(clientId, btn){
   try {
     await fetch('/api/revoke-oauth-client', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ clientId })
     });
     tick();
@@ -4504,7 +4504,7 @@ async function clearTransportErrors(btn){
   try {
     await fetch('/api/clear-transport-errors', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: '{}'
     });
     tick();
@@ -4518,7 +4518,7 @@ async function removeRecentProject(p, btn){
   try {
     const res = await fetch('/api/remove-recent-project', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': ADMIN },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': ADMIN },
       body: JSON.stringify({ path: p })
     });
     const d = await res.json();
@@ -4968,7 +4968,7 @@ function exportCallHistory(btn){
   const calls = filterRecentCalls((lastDashboard && lastDashboard.recentCalls) || [], callsFilterMode, callsSearchQuery);
   const project = (lastDashboard && lastDashboard.project) || '';
   const lines = [
-    '# Easy MCP Tool Call Audit Log',
+    '# QuotaBridge Tool Call Audit Log',
     '',
     '- **Project:** `' + project + '`',
     '- **Exported:** ' + new Date().toISOString(),
@@ -4984,7 +4984,7 @@ function exportCallHistory(btn){
   const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/markdown;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'easy-mcp-audit-' + new Date().toISOString().replace(/[:.]/g, '-') + '.md';
+  a.download = 'quotabridge-audit-' + new Date().toISOString().replace(/[:.]/g, '-') + '.md';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   if (btn) {
@@ -5017,7 +5017,7 @@ async function openJobLogs(jobId){
     (d.status === 'running' ? spinnerIconSvg() : '') +
     '<span>' + esc(d.status) + (d.exitCode != null ? ' (exit ' + d.exitCode + ')' : '') + '</span>';
   try {
-    const r = await fetch('/api/job-logs?id=' + encodeURIComponent(jobId), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const r = await fetch('/api/job-logs?id=' + encodeURIComponent(jobId), { headers: { 'X-Quotabridge-Admin': ADMIN } });
     const d = await r.json();
     if (!r.ok || !d.success) throw new Error(d.error || 'Job not found');
     const pillCls = jobPillClass(d);
@@ -5052,7 +5052,7 @@ async function openJobLogs(jobId){
         if (document.hidden || inFlight || !activeDrawerPoll || activeDrawerPoll.kind !== 'job' || activeDrawerPoll.targetId !== jobId) return;
         inFlight = true;
         try {
-          const pr = await fetch('/api/job-logs?id=' + encodeURIComponent(jobId), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+          const pr = await fetch('/api/job-logs?id=' + encodeURIComponent(jobId), { headers: { 'X-Quotabridge-Admin': ADMIN } });
           if (!activeDrawerPoll || activeDrawerPoll.kind !== 'job' || activeDrawerPoll.targetId !== jobId) return;
           const pd = await pr.json();
           if (!pr.ok || !pd.success) { stopDrawerPoll(); return; }
@@ -5114,7 +5114,7 @@ async function openReplLogs(key){
     (d.startedAt ? '<span>·</span><span>Started <span data-time-ago="' + esc(d.startedAt) + '">' + esc(timeAgo(d.startedAt)) + '</span></span>' : '') +
     (d.lastActivityAt ? '<span>·</span><span>Active <span data-time-ago="' + esc(d.lastActivityAt) + '">' + esc(timeAgo(d.lastActivityAt)) + '</span></span>' : '');
   try {
-    const r = await fetch('/api/cli/repl-logs?key=' + encodeURIComponent(key), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const r = await fetch('/api/cli/repl-logs?key=' + encodeURIComponent(key), { headers: { 'X-Quotabridge-Admin': ADMIN } });
     const d = await r.json();
     if (!r.ok || !d.success) throw new Error(d.error || 'REPL session not found');
     const st = replStateBadge(d);
@@ -5161,7 +5161,7 @@ async function openReplLogs(key){
         if (document.hidden || inFlight || !activeDrawerPoll || activeDrawerPoll.kind !== 'repl' || activeDrawerPoll.targetId !== key) return;
         inFlight = true;
         try {
-          const pr = await fetch('/api/cli/repl-logs?key=' + encodeURIComponent(key), { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+          const pr = await fetch('/api/cli/repl-logs?key=' + encodeURIComponent(key), { headers: { 'X-Quotabridge-Admin': ADMIN } });
           if (!activeDrawerPoll || activeDrawerPoll.kind !== 'repl' || activeDrawerPoll.targetId !== key) return;
           if (pr.status === 404) {
             const stEl = document.getElementById('replDrawerStatus');
@@ -5677,11 +5677,11 @@ let tickQueued = false;
 
 async function handleAuthSecretRotated(){
   try {
-    const lastReload = Number(sessionStorage.getItem('emcp-auth-reload-ts') || '0');
+    const lastReload = Number(sessionStorage.getItem('qb-auth-reload-ts') || '0');
     if (Date.now() - lastReload < 8000) return false;
     const probe = await fetch('/', { cache: 'no-store' });
     if (probe.ok) {
-      sessionStorage.setItem('emcp-auth-reload-ts', String(Date.now()));
+      sessionStorage.setItem('qb-auth-reload-ts', String(Date.now()));
       location.reload();
       return true;
     }
@@ -5692,7 +5692,7 @@ async function handleAuthSecretRotated(){
 // While the tab is hidden only approvals matter: refresh those and skip the rest.
 async function checkApprovalsInBackground(){
   try {
-    const res = await fetch('/api/dashboard', { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const res = await fetch('/api/dashboard', { headers: { 'X-Quotabridge-Admin': ADMIN } });
     if (!res.ok) return;
     const d = await res.json();
     renderPendingToolApprovals(d);
@@ -5706,7 +5706,7 @@ async function tick(){
   if (tickInFlight) { tickQueued = true; return; }
   tickInFlight = true;
   try {
-    const res = await fetch('/api/dashboard', { headers: { 'X-Easy-Mcp-Admin': ADMIN } });
+    const res = await fetch('/api/dashboard', { headers: { 'X-Quotabridge-Admin': ADMIN } });
     if (res.status === 401) {
       if (await handleAuthSecretRotated()) return;
       throw new Error('Unauthorized');
@@ -6022,7 +6022,7 @@ async function connectDashboardEvents(){
   try {
     const res = await fetch('/api/events', {
       method: 'GET',
-      headers: { 'X-Easy-Mcp-Admin': ADMIN, 'Accept': 'text/event-stream' },
+      headers: { 'X-Quotabridge-Admin': ADMIN, 'Accept': 'text/event-stream' },
       cache: 'no-store',
       signal: ac.signal
     });
@@ -6088,7 +6088,7 @@ async function listenInBackground(){
     releaseBackgroundListener = () => { resolve(); gaveUp.abort(); };
   });
   try {
-    await navigator.locks.request('easy-mcp-background-approvals', { signal: gaveUp.signal }, () => {
+    await navigator.locks.request('quotabridge-background-approvals', { signal: gaveUp.signal }, () => {
       startDashboardEvents();
       return shown;
     });
@@ -6113,14 +6113,14 @@ if (typeof document !== 'undefined') {
 }
 
 function closeIntro(){
-  try { localStorage.setItem('emcp-intro-seen', '1'); } catch (e) {}
+  try { localStorage.setItem('qb-intro-seen', '1'); } catch (e) {}
   document.getElementById('introOverlay').style.display = 'none';
   syncBodyScrollLock();
 }
 
 if (typeof document !== 'undefined') {
   try {
-    if (!localStorage.getItem('emcp-intro-seen')) {
+    if (!localStorage.getItem('qb-intro-seen')) {
       document.getElementById('introOverlay').style.display = 'flex';
       syncBodyScrollLock();
     }

@@ -177,7 +177,7 @@ function createPromptsAndResources({
     const protectSecrets = isProtectSecrets();
     const items = [
       {
-        uri: 'easymcp://workspace/summary',
+        uri: 'quotabridge://workspace/summary',
         name: 'Workspace Summary',
         description: 'Live overview of the active project: path, file counts, manifests, 2-level tree, and git status.',
         mimeType: 'text/plain'
@@ -188,7 +188,7 @@ function createPromptsAndResources({
       if (protectSecrets && (isSensitiveRelPath(rel) || pathGuard.isSensitivePath(abs))) continue;
       if (await isRegularFileAsync(abs)) {
         items.push({
-          uri: `easymcp://workspace/file/${encodeURIComponent(rel).replace(/%2F/g, '/')}`,
+          uri: `quotabridge://workspace/file/${encodeURIComponent(rel).replace(/%2F/g, '/')}`,
           name: rel,
           description: `Project file ${rel}`,
           mimeType: mimeTypeForPath(rel)
@@ -203,7 +203,7 @@ function createPromptsAndResources({
         const abs = path.join(projectRoot, e.name);
         if (protectSecrets && (isSensitiveRelPath(e.name) || pathGuard.isSensitivePath(abs))) continue;
         items.push({
-          uri: `easymcp://workspace/file/${encodeURIComponent(e.name)}`,
+          uri: `quotabridge://workspace/file/${encodeURIComponent(e.name)}`,
           name: e.name,
           description: `.NET project/solution file ${e.name}`,
           mimeType: mimeTypeForPath(e.name)
@@ -216,7 +216,7 @@ function createPromptsAndResources({
   function listResourceTemplates() {
     return [
       {
-        uriTemplate: 'easymcp://workspace/file/{path}',
+        uriTemplate: 'quotabridge://workspace/file/{path}',
         name: 'Workspace File',
         description: 'Read any non-sensitive UTF-8 text file inside the active project folder (capped at 60 KB).',
         mimeType: 'text/plain'
@@ -226,7 +226,7 @@ function createPromptsAndResources({
 
   async function readResource(uri) {
     const rawUri = String(uri || '').trim();
-    if (rawUri === 'easymcp://workspace/summary') {
+    if (rawUri === 'quotabridge://workspace/summary') {
       const summaryTool = getTools().find(t => t.name === 'project_summary');
       const res = await summaryTool.run({}, {});
       return {
@@ -235,7 +235,7 @@ function createPromptsAndResources({
         ]
       };
     }
-    const prefix = 'easymcp://workspace/file/';
+    const prefix = 'quotabridge://workspace/file/';
     if (rawUri.startsWith(prefix)) {
       let relReq;
       try { relReq = decodeURIComponent(rawUri.slice(prefix.length)); }

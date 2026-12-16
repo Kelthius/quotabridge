@@ -9,7 +9,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 const MAX_CONCURRENT = 4;
 const MAX_REGEX_LINE_CHARS = 10000;
 
-if (!isMainThread && workerData && workerData.easyMcpRegex) {
+if (!isMainThread && workerData && workerData.quotaBridgeRegex) {
   const re = new RegExp(workerData.source, workerData.flags);
   parentPort.on('message', (lines) => {
     const hits = [];
@@ -46,7 +46,7 @@ async function withRegexMatcher(regex, timeoutMs, fn) {
   const match = (lines) => new Promise((resolve, reject) => {
     if (expired || Date.now() >= deadline) { expired = true; return resolve(null); }
     if (!worker) {
-      worker = new Worker(__filename, { workerData: { easyMcpRegex: true, source: regex.source, flags: regex.flags } });
+      worker = new Worker(__filename, { workerData: { quotaBridgeRegex: true, source: regex.source, flags: regex.flags } });
     }
     const w = worker;
     const settle = (done, value) => {

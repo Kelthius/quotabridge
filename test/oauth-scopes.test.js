@@ -29,7 +29,7 @@ async function waitForServer(baseUrl) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  throw new Error('Timed out waiting for Easy MCP server to start');
+  throw new Error('Timed out waiting for QuotaBridge server to start');
 }
 
 function pkcePair() {
@@ -71,7 +71,7 @@ async function obtainScopedTokens(baseUrl, adminSecret, requestedScope) {
 
   // Verify dashboard API exposes requested scope before approving
   const dashRes = await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   });
   const dash = await dashRes.json();
   const pending = dash.pendingOAuthRequests.find(p => p.reqId === reqId);
@@ -80,7 +80,7 @@ async function obtainScopedTokens(baseUrl, adminSecret, requestedScope) {
 
   const decRes = await fetch(`${baseUrl}/api/oauth/decide`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ reqId, decision: 'approve' })
   });
   assert.equal(decRes.status, 200);
@@ -149,8 +149,8 @@ async function readFirstSseEndpoint(sseUrl, bearer) {
 }
 
 test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gating, and rate limits', async (t) => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-home-'));
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-work-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-work-'));
   t.after(() => {
     for (const p of [homeDir, workDir]) {
       try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); } catch {}
@@ -168,11 +168,11 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
   const child = spawn(process.execPath, [serverEntry, workDir, '--port', String(port), '--no-tunnel', '--enable-shell'], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none'
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -187,7 +187,7 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
   const rootRes = await fetch(`${baseUrl}/`);
   assert.equal(rootRes.status, 200);
   const rootHtml = await rootRes.text();
-  const adminMatch = rootHtml.match(/<meta name="easy-mcp-admin" content="([^"]+)">/);
+  const adminMatch = rootHtml.match(/<meta name="quotabridge-admin" content="([^"]+)">/);
   assert.ok(adminMatch, 'dashboard HTML must embed admin meta tag');
   const adminSecret = adminMatch[1];
 
@@ -219,7 +219,7 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
     const meta = await r.json();
     assert.deepEqual(meta.scopes_supported, expectedScopes, `${wk} scopes mismatch`);
     if (wk.includes('oauth-protected-resource')) {
-      assert.match(String(meta.resource_name || ''), /^Easy MCP v\d+\.\d+\.\d+/, `${wk} should emit RFC 9728 resource_name with version`);
+      assert.match(String(meta.resource_name || ''), /^QuotaBridge v\d+\.\d+\.\d+/, `${wk} should emit RFC 9728 resource_name with version`);
     }
   }
 
@@ -496,7 +496,7 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
 
   // Discovery probes must NOT pollute transportErrors
   const dashAfterProbes = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(dashAfterProbes.transportErrors.length, 0);
 
@@ -510,7 +510,7 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
   });
   assert.equal(badBearerRes.status, 401);
   const dashAfterBadBearer = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.ok(dashAfterBadBearer.transportErrors.some(e => e.status === 401 && e.path === '/mcp'));
 

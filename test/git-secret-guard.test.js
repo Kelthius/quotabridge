@@ -12,7 +12,7 @@ const { createSnapshotStore } = require('../server/snapshots');
 const { createToolRegistry } = require('../server/tools');
 
 function setupGitRepo(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-git-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-git-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });

@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Easy MCP is a zero-dependency Node.js application composed of a lightweight launcher (`easy-mcp.js`), an HTTP/MCP composition root (`server/index.js`), and focused security, transport, profile, and tool modules.
+QuotaBridge is a zero-dependency Node.js application composed of a lightweight launcher (`quotabridge.js serve`, in `serve.js`), an HTTP/MCP composition root (`server/index.js`), and focused security, transport, profile, and tool modules.
 
 ---
 
@@ -11,9 +11,9 @@ flowchart LR
     AI["Web / IDE AI Client<br/>(Claude, ChatGPT, Gemini, Antigravity)"]
     Tunnel["Optional Public Tunnel<br/>(Cloudflare Quick Tunnel / Tailscale Funnel)"]
     HTTP["HTTP Server (127.0.0.1:9494)<br/>server/index.js"]
-    Dash["Local Web Dashboard<br/>(Loopback + X-Easy-Mcp-Admin)"]
+    Dash["Local Web Dashboard<br/>(Loopback + X-Quotabridge-Admin)"]
     Hard["Hardening Controls<br/>server/hardening.js<br/>(Ephemeral Tokens, Approval Gate,<br/>Audit Log, Idle Watchdog)"]
-    Guard["Security Guard<br/>server/security.js<br/>(Folder Jail, Secret Guard,<br/>.easy-mcpignore, SSRF, ACLs)"]
+    Guard["Security Guard<br/>server/security.js<br/>(Folder Jail, Secret Guard,<br/>.quotabridgeignore, SSRF, ACLs)"]
     Tools["39 MCP Tools + Profiles<br/>server/tools/* & cli-runner.js"]
     FS["Single Local Project Folder"]
 
@@ -34,9 +34,11 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `easy-mcp.js` | CLI launcher: parses flags, manages PID cleanup, generates/loads initial master token with `0600`/Win32 ACLs, spawns `server/index.js`, opens local browser, optional `--check-updates` |
+| `quotabridge.js` | Entry point: `serve` starts `serve.js`, every other command goes to `delegate.js` |
+| `delegate.js` | Hands a task to another AI app through its official CLI |
+| `serve.js` | CLI launcher: parses flags, manages PID cleanup, generates/loads initial master token with `0600`/Win32 ACLs, spawns `server/index.js`, opens local browser, optional `--check-updates` |
 | `server/index.js` | Composition root: HTTP server (`127.0.0.1`), host/tunnel-header gating, rate limiting, auth verification, MCP Streamable HTTP & legacy SSE transport, `/api/*` admin control plane, SSE dashboard push |
-| `server/security.js` | `createPathGuard` (Folder Jail, symlink canonicalization, Secret Guard, `.easy-mcpignore`), SSRF IPv4/IPv6 classifiers, tunnel-aware `getClientRateKey`, sliding-window rate limiter, `tightenWin32Acl`, preset parser, env scrubbing |
+| `server/security.js` | `createPathGuard` (Folder Jail, symlink canonicalization, Secret Guard, `.quotabridgeignore`), SSRF IPv4/IPv6 classifiers, tunnel-aware `getClientRateKey`, sliding-window rate limiter, `tightenWin32Acl`, preset parser, env scrubbing |
 | `server/hardening.js` | `createEphemeralTokenStore` (RAM-only hashed scoped TTL tokens), `createAuditLogger` (redacted rotated JSONL), `createApprovalGate` (interactive human confirmation for sensitive tools), `createTunnelIdleWatchdog` |
 | `server/oauth.js` | OAuth 2.1 server (`/.well-known/*`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`), PKCE `S256`, 4-tier scope model, hashed token/secret persistence, nonce-CSP consent page |
 | `server/tunnel.js` | Cloudflare Quick Tunnel & Tailscale Funnel lifecycle, SHA-256-verified `cloudflared` installer with redirect host allowlist & tar-slip checks |
@@ -53,7 +55,7 @@ flowchart LR
 
 1. **URL & Host Hardening (`server/index.js`):** Rejects malformed URLs, Private Network Access preflights (`Access-Control-Request-Private-Network`), invalid `Host` headers (`hostAllowed`), and cross-site loopback mutations (`Sec-Fetch-Site: cross-site`).
 2. **Route Split:**
-   - **Admin Routes (`/`, `/dashboard`, `/dashboard/*`, `/api/*`):** Must pass `isLocalAdminRequest()` (loopback `Host` + zero proxy/tunnel headers). All `/api/*` routes additionally require `X-Easy-Mcp-Admin === ADMIN_SECRET`.
+   - **Admin Routes (`/`, `/dashboard`, `/dashboard/*`, `/api/*`):** Must pass `isLocalAdminRequest()` (loopback `Host` + zero proxy/tunnel headers). All `/api/*` routes additionally require `X-Quotabridge-Admin === ADMIN_SECRET`.
    - **Public OAuth Routes (`/.well-known/*`, `/oauth/*`):** Rate-limited and handled by `server/oauth.js`.
    - **Protected MCP Routes (`/mcp`, `/sse`, `/messages`, `/call`):**
      1. Compute tunnel-mode-aware `rateKey` (`getClientRateKey`).
@@ -69,9 +71,9 @@ flowchart LR
 
 ---
 
-## Local State Directory (`~/.easy-mcp/`)
+## Local State Directory (`~/.quotabridge/`)
 
-All persisted state lives outside your project folder (override with `EASY_MCP_HOME`), created with `0700` (POSIX) / current-user SID ACLs (Windows):
+All persisted state lives outside your project folder (override with `QUOTABRIDGE_HOME`), created with `0700` (POSIX) / current-user SID ACLs (Windows):
 
 | File | Permissions | Contents |
 |---|---|---|

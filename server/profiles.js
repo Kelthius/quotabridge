@@ -214,7 +214,7 @@ const BUILT_IN_PROFILES = Object.freeze({
   default: Object.freeze({
     id: 'default',
     name: 'Default',
-    description: 'Standard Easy MCP workspace tools following your dashboard security toggles.',
+    description: 'Standard QuotaBridge workspace tools following your dashboard security toggles.',
     kind: 'standard',
     builtIn: true,
     shellPolicy: 'inherit',
@@ -632,11 +632,11 @@ function defaultProjectKeyOf(dir) {
 }
 
 function createProfileManager({
-  easyMcpHome,
+  quotaBridgeHome,
   projectKeyOf = defaultProjectKeyOf,
   onLog = () => {}
 } = {}) {
-  const homeDir = easyMcpHome || path.join(process.env.HOME || process.env.USERPROFILE || '.', '.easy-mcp');
+  const homeDir = quotaBridgeHome || path.join(process.env.HOME || process.env.USERPROFILE || '.', '.quotabridge');
   const profilesFile = path.join(homeDir, 'profiles.json');
 
   let state = {

@@ -920,7 +920,7 @@ function createProcessRunner({
   function runPreset(presetName, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, appendLiveOutput = null, onDetachedJob = null, force = false } = {}) {
     const presets = loadPresets();
     const names = Object.keys(presets);
-    if (!names.length) throw new Error('No presets configured in ~/.easy-mcp/config.json');
+    if (!names.length) throw new Error('No presets configured in ~/.quotabridge/config.json');
     const argv = presets[presetName];
     if (!argv) throw new Error(`Unknown preset "${presetName}". Available presets: ${names.join(', ')}`);
     return runPresetArgv(argv, timeoutMs, detachAfterMs, `preset:${presetName} (${argv.join(' ')})`, keepTimeoutAfterDetach, { signal, presetName, appendLiveOutput, onDetachedJob, force });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Easy MCP — server composition root
+ * QuotaBridge — server composition root
  *
  * A small, dependency-free MCP server that exposes one local project folder
  * to web AI clients, plus a local-only web dashboard for the human running it.
@@ -18,7 +18,7 @@
  *     GET/POST /oauth/authorize (requires dashboard or master TOKEN approval)
  *     GET  /oauth/authorize/status, /oauth/authorize/complete
  *     POST /oauth/token
- *   Local dashboard routes (loopback only + per-process X-Easy-Mcp-Admin):
+ *   Local dashboard routes (loopback only + per-process X-Quotabridge-Admin):
  *     GET  /, /dashboard        Dashboard HTML
  *     GET  /dashboard/style.css, /dashboard/app.js
  *     GET  /api/dashboard       Dashboard telemetry JSON
@@ -39,7 +39,7 @@
  *     POST /api/keys/add|select|delete|rotate Manage saved master tokens
  *     POST /api/restart         Soft or hard server restart
  *
- * Auth: Authorization: Bearer <token>, x-easy-mcp-token header, ?token=, or /mcp/<token>.
+ * Auth: Authorization: Bearer <token>, x-quotabridge-token header, ?token=, or /mcp/<token>.
  * Binds 127.0.0.1 only; remote access goes through the tunnel.
  */
 'use strict';
@@ -232,7 +232,7 @@ function findPositionalArg(argv) {
   return '';
 }
 
-const rawPort = process.env.EASY_MCP_PORT || argValue('--port', '9494');
+const rawPort = process.env.QUOTABRIDGE_PORT || argValue('--port', '9494');
 const PORT = Number(rawPort);
 let boundPort = PORT;
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
@@ -242,12 +242,12 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
 
 const VALID_TOKEN_RE = /^[A-Za-z0-9._~-]{12,256}$/;
 const MAX_SAVED_KEYS = 50;
-const easyMcpHome = process.env.EASY_MCP_HOME || path.join(os.homedir(), '.easy-mcp');
-const configFile = path.join(easyMcpHome, 'config.json');
-const pidFile = path.join(easyMcpHome, 'server.pid');
-const keysFile = path.join(easyMcpHome, 'keys.json');
-const tokenFile = path.join(easyMcpHome, 'token');
-const recentFile = path.join(easyMcpHome, 'recent-projects.json');
+const quotaBridgeHome = process.env.QUOTABRIDGE_HOME || path.join(os.homedir(), '.quotabridge');
+const configFile = path.join(quotaBridgeHome, 'config.json');
+const pidFile = path.join(quotaBridgeHome, 'server.pid');
+const keysFile = path.join(quotaBridgeHome, 'keys.json');
+const tokenFile = path.join(quotaBridgeHome, 'token');
+const recentFile = path.join(quotaBridgeHome, 'recent-projects.json');
 
 function loadConfig() {
   try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { return {}; }
@@ -255,8 +255,8 @@ function loadConfig() {
 function saveConfig(patch) {
   const tmp = `${configFile}.tmp.${process.pid}.${Date.now()}`;
   try {
-    fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
-    if (process.platform === 'win32') tightenWin32Acl(easyMcpHome, { isDir: true });
+    fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
+    if (process.platform === 'win32') tightenWin32Acl(quotaBridgeHome, { isDir: true });
     fs.writeFileSync(tmp, JSON.stringify({ ...loadConfig(), ...patch }, null, 2) + '\n', { mode: 0o600 });
     fs.renameSync(tmp, configFile);
     if (process.platform !== 'win32') fs.chmodSync(configFile, 0o600);
@@ -267,8 +267,8 @@ function saveConfig(patch) {
   }
 }
 function writePrivateFile(filePath, content) {
-  fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
-  if (process.platform === 'win32') tightenWin32Acl(easyMcpHome, { isDir: true });
+  fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') tightenWin32Acl(quotaBridgeHome, { isDir: true });
   const tmp = filePath + '.tmp.' + process.pid;
   fs.writeFileSync(tmp, content, { mode: 0o600 });
   fs.renameSync(tmp, filePath);
@@ -281,8 +281,8 @@ function registerRedactSecret(secret) {
   }
 }
 
-const TOKEN_EXPLICIT_OVERRIDE = process.env.EASY_MCP_TOKEN_EXPLICIT === '1' || !!argValue('--token', '');
-let TOKEN = process.env.EASY_MCP_TOKEN || argValue('--token', '');
+const TOKEN_EXPLICIT_OVERRIDE = process.env.QUOTABRIDGE_TOKEN_EXPLICIT === '1' || !!argValue('--token', '');
+let TOKEN = process.env.QUOTABRIDGE_TOKEN || argValue('--token', '');
 let keyStore = { activeKeyId: null, keys: [] };
 let tokenSource = 'saved'; // 'saved' | 'ephemeral' | 'cli'
 let activeKeyId = null;
@@ -354,9 +354,9 @@ if (TOKEN_EXPLICIT_OVERRIDE && TOKEN) {
 }
 
 // Scrub internal bootstrap secrets from server process.env so child shells never inherit them
-delete process.env.EASY_MCP_TOKEN;
-delete process.env.EASY_MCP_TOKEN_EXPLICIT;
-delete process.env.EASY_MCP_LAUNCH_CMD;
+delete process.env.QUOTABRIDGE_TOKEN;
+delete process.env.QUOTABRIDGE_TOKEN_EXPLICIT;
+delete process.env.QUOTABRIDGE_LAUNCH_CMD;
 
 // Per-process secret for the local dashboard control plane (/api/*).
 const ADMIN_SECRET = crypto.randomBytes(32).toString('hex');
@@ -365,17 +365,17 @@ registerRedactSecret(ADMIN_SECRET);
 let INCLUDE_TOKEN_IN_LINK = loadConfig().includeTokenInLink === true;
 let CLOUDFLARE_ROTATE_TOKEN = loadConfig().cloudflareRotateToken === true;
 
-let DISABLE_SHELL = !args.includes('--enable-shell') && process.env.EASY_MCP_ENABLE_SHELL !== '1';
-let READ_ONLY = args.includes('--read-only') || process.env.EASY_MCP_READ_ONLY === '1';
-let SKIP_JAIL = args.includes('--dangerously-skip-jail') || process.env.EASY_MCP_SKIP_JAIL === '1';
-let PROTECT_SECRETS = !args.includes('--allow-secrets') && process.env.EASY_MCP_PROTECT_SECRETS !== '0';
-let ALLOW_QUERY_TOKEN = args.includes('--allow-query-token') || process.env.EASY_MCP_ALLOW_QUERY_TOKEN === '1';
-let AUDIT_LOG_ENABLED = args.includes('--audit-log') || process.env.EASY_MCP_AUDIT_LOG === '1' || loadConfig().auditLogEnabled === true;
-let CONFIRM_WRITES = args.includes('--confirm-writes') || process.env.EASY_MCP_CONFIRM_WRITES === '1' || loadConfig().confirmWrites === true;
-const rawTunnelIdleMin = argValue('--tunnel-idle-minutes', process.env.EASY_MCP_TUNNEL_IDLE_MINUTES ?? loadConfig().tunnelIdleMinutes ?? '0');
+let DISABLE_SHELL = !args.includes('--enable-shell') && process.env.QUOTABRIDGE_ENABLE_SHELL !== '1';
+let READ_ONLY = args.includes('--read-only') || process.env.QUOTABRIDGE_READ_ONLY === '1';
+let SKIP_JAIL = args.includes('--dangerously-skip-jail') || process.env.QUOTABRIDGE_SKIP_JAIL === '1';
+let PROTECT_SECRETS = !args.includes('--allow-secrets') && process.env.QUOTABRIDGE_PROTECT_SECRETS !== '0';
+let ALLOW_QUERY_TOKEN = args.includes('--allow-query-token') || process.env.QUOTABRIDGE_ALLOW_QUERY_TOKEN === '1';
+let AUDIT_LOG_ENABLED = args.includes('--audit-log') || process.env.QUOTABRIDGE_AUDIT_LOG === '1' || loadConfig().auditLogEnabled === true;
+let CONFIRM_WRITES = args.includes('--confirm-writes') || process.env.QUOTABRIDGE_CONFIRM_WRITES === '1' || loadConfig().confirmWrites === true;
+const rawTunnelIdleMin = argValue('--tunnel-idle-minutes', process.env.QUOTABRIDGE_TUNNEL_IDLE_MINUTES ?? loadConfig().tunnelIdleMinutes ?? '0');
 let TUNNEL_IDLE_MINUTES = Math.max(0, Math.min(1440, Number.isFinite(Number(rawTunnelIdleMin)) ? Math.floor(Number(rawTunnelIdleMin)) : 0));
 let lastMcpActivityAt = Date.now();
-let projectRoot = path.resolve(process.env.EASY_MCP_PROJECT || findPositionalArg(args) || process.cwd());
+let projectRoot = path.resolve(process.env.QUOTABRIDGE_PROJECT || findPositionalArg(args) || process.cwd());
 
 const MAX_GLOBAL_PRESETS = 100;
 const MAX_PROJECT_PRESETS = 100;
@@ -628,7 +628,7 @@ function saveRecents() {
 const recentProjects = [...new Set([projectRoot, ...loadRecents()])].slice(0, 12);
 
 const profileManager = createProfileManager({
-  easyMcpHome,
+  quotaBridgeHome,
   projectKeyOf: presetProjectKey,
   onLog: (level, text) => pushServerLog(level || 'info', 'server', text)
 });
@@ -859,7 +859,7 @@ const ephemeralTokens = createEphemeralTokenStore({
 });
 
 const auditLogger = createAuditLogger({
-  easyMcpHome,
+  quotaBridgeHome,
   isEnabled: () => AUDIT_LOG_ENABLED,
   redact: redactLogSecrets,
   onWarn: (msg) => pushServerLog('warn', 'server', msg)
@@ -875,7 +875,7 @@ const pathGuard = createPathGuard({
   isSkipJail: () => SKIP_JAIL,
   isDisableShell: () => DISABLE_SHELL,
   isProtectSecrets: () => PROTECT_SECRETS,
-  onIgnoreProblem: (problem) => pushServerLog('error', 'server', `.easy-mcpignore cannot be applied: ${problem}. All file access is blocked until it is fixed.`)
+  onIgnoreProblem: (problem) => pushServerLog('error', 'server', `.quotabridgeignore cannot be applied: ${problem}. All file access is blocked until it is fixed.`)
 });
 
 const snapshots = createSnapshotStore({
@@ -952,7 +952,7 @@ function rotateMasterToken({ revokeOAuthAndSessions = true, saveToActiveKey = tr
 }
 
 const tunnel = createTunnelManager({
-  easyMcpHome,
+  quotaBridgeHome,
   pidFile,
   port: PORT,
   loadConfig,
@@ -1039,7 +1039,7 @@ async function readJsonBody(req, maxBytes = 10_000_000) {
 }
 
 oauth = createOAuthManager({
-  easyMcpHome,
+  quotaBridgeHome,
   version: VERSION,
   port: PORT,
   getPort: () => boundPort,
@@ -1070,7 +1070,7 @@ function isPublicPath(p) {
 function bearerOf(req, url) {
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) return header.slice(7);
-  if (req.headers['x-easy-mcp-token']) return req.headers['x-easy-mcp-token'];
+  if (req.headers['x-quotabridge-token']) return req.headers['x-quotabridge-token'];
   if (ALLOW_QUERY_TOKEN) {
     const qTok = url && url.searchParams.get('token');
     if (qTok) return qTok;
@@ -1142,7 +1142,7 @@ function softRestart() {
 }
 
 function scheduleFullRestart() {
-  const launcher = path.join(__dirname, '..', 'easy-mcp.js');
+  const launcher = path.join(__dirname, '..', 'serve.js');
   const tMode = tunnel.getTunnelMode();
   const cmd = fs.existsSync(launcher)
     ? [
@@ -1163,13 +1163,13 @@ function scheduleFullRestart() {
       ]
     : [process.execPath, path.join(__dirname, 'index.js'), ...process.argv.slice(2)];
   const restartEnv = { ...process.env };
-  delete restartEnv.EASY_MCP_TUNNEL;
+  delete restartEnv.QUOTABRIDGE_TUNNEL;
   if (TOKEN_EXPLICIT_OVERRIDE && TOKEN) {
-    restartEnv.EASY_MCP_TOKEN = TOKEN;
-    restartEnv.EASY_MCP_TOKEN_EXPLICIT = '1';
+    restartEnv.QUOTABRIDGE_TOKEN = TOKEN;
+    restartEnv.QUOTABRIDGE_TOKEN_EXPLICIT = '1';
   } else {
-    delete restartEnv.EASY_MCP_TOKEN;
-    delete restartEnv.EASY_MCP_TOKEN_EXPLICIT;
+    delete restartEnv.QUOTABRIDGE_TOKEN;
+    delete restartEnv.QUOTABRIDGE_TOKEN_EXPLICIT;
   }
   const helper = [
     "const cp=require('child_process');",
@@ -1424,7 +1424,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
         } else if (presetNames.length) {
           policyNotes.push(`Arbitrary shell is OFF; use run_preset (${presetNames.join(', ')}) for allowlisted commands`);
         } else {
-          policyNotes.push('Arbitrary shell is OFF (ask the user to enable Shell in the Easy MCP dashboard if command execution is needed)');
+          policyNotes.push('Arbitrary shell is OFF (ask the user to enable Shell in the QuotaBridge dashboard if command execution is needed)');
         }
       }
       const exposedTools = toolRegistry.toolList(authCtx);
@@ -1451,7 +1451,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
           prompts: { listChanged: true },
           resources: { subscribe: false, listChanged: true }
         },
-        serverInfo: { name: 'Easy MCP', version: VERSION },
+        serverInfo: { name: 'QuotaBridge', version: VERSION },
         instructions
       });
     }
@@ -1732,7 +1732,7 @@ const server = http.createServer(async (req, res) => {
     if (corsPath) {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE, HEAD');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, x-easy-mcp-token, mcp-protocol-version, mcp-method, mcp-name, *');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, x-quotabridge-token, mcp-protocol-version, mcp-method, mcp-name, *');
       res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, *');
       res.setHeader('Access-Control-Max-Age', '86400');
     }
@@ -1749,7 +1749,7 @@ const server = http.createServer(async (req, res) => {
 
     if (isAdminRoute) {
       if (!isLocalAdminRequest(req, listenPort)) return sendJson(res, 404, { error: 'Not found' });
-      if (url.pathname.startsWith('/api/') && !safeEqual(req.headers['x-easy-mcp-admin'] || '', ADMIN_SECRET)) {
+      if (url.pathname.startsWith('/api/') && !safeEqual(req.headers['x-quotabridge-admin'] || '', ADMIN_SECRET)) {
         return sendJson(res, 401, { error: 'Unauthorized' });
       }
     } else if (!isPublicPath(url.pathname)) {
@@ -1820,7 +1820,7 @@ const server = http.createServer(async (req, res) => {
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy': "default-src 'self'; script-src-elem 'self'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
       });
-      return res.end(DASHBOARD_HTML.replace('__EASY_MCP_ADMIN__', ADMIN_SECRET));
+      return res.end(DASHBOARD_HTML.replace('__QUOTABRIDGE_ADMIN__', ADMIN_SECRET));
     }
     if (req.method === 'GET' && url.pathname === '/dashboard/style.css') {
       res.writeHead(200, {
@@ -2775,7 +2775,7 @@ const server = http.createServer(async (req, res) => {
         const exposed = toolRegistry.toolList(req._auth);
         return sendJson(res, 200, {
           status: 'online',
-          service: 'Easy MCP',
+          service: 'QuotaBridge',
           protocolVersion: '2025-03-26',
           toolsCount: exposed.length,
           tools: exposed.map(t => t.name)
@@ -2886,7 +2886,7 @@ cleanupTimer.unref();
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`Easy MCP shutting down (${signal})…`);
+  console.log(`QuotaBridge shutting down (${signal})…`);
   clearInterval(cleanupTimer);
   try { tunnel.stopTunnel(); } catch {}
   tunnelIdleWatchdog.stop();
@@ -2908,7 +2908,7 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is already in use — Easy MCP may already be running. Stop the old instance or use --port <n>.`);
+    console.error(`Port ${PORT} is already in use — QuotaBridge may already be running. Stop the old instance or use --port <n>.`);
     process.exit(1);
   }
   throw err;
@@ -2919,7 +2919,7 @@ server.listen(PORT, '127.0.0.1', () => {
   const actualPort = server.address()?.port || PORT;
   boundPort = actualPort;
   tunnel.writePidFile();
-  console.log(`Easy MCP server on http://127.0.0.1:${actualPort} — project: ${projectRoot}`);
+  console.log(`QuotaBridge server on http://127.0.0.1:${actualPort} — project: ${projectRoot}`);
   tunnelIdleWatchdog.start();
   tunnel.startTunnel(tunnel.getTunnelMode()).catch(err => {
     const mode = tunnel.getTunnelMode();

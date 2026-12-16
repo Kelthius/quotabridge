@@ -171,7 +171,7 @@ const tools = [
           if (resolvedP) {
             deps.pathGuard.assertNotSensitive(resolvedP.abs);
             if (deps.isProtectSecrets() && (isSensitiveRelPath(resolvedP.relRepo) || isSensitiveRelPath(resolvedP.relProj))) {
-              throw new Error(`Access to sensitive file "${resolvedP.relProj}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Easy MCP dashboard if needed.`);
+              throw new Error(`Access to sensitive file "${resolvedP.relProj}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the QuotaBridge dashboard if needed.`);
             }
           }
           const gargs = ['diff', '--no-ext-diff', '--no-textconv'];
@@ -256,7 +256,7 @@ const tools = [
               const normPath = rawPath.replace(/^(\.\/|\/)+/, '');
               const projNorm = normPath ? deps.pathGuard.relOf(path.resolve(repoAbs, normPath)) : '';
               if (normPath && (isSensitiveRelPath(normPath) || (projNorm && isSensitiveRelPath(projNorm)) || projectIgnoreMatcher(normPath))) {
-                throw new Error(`Access to sensitive file "${normPath}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Easy MCP dashboard if needed.`);
+                throw new Error(`Access to sensitive file "${normPath}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the QuotaBridge dashboard if needed.`);
               }
             }
             if ((objType === 'blob' || objType === 'tree') && !hasExplicitPath) {

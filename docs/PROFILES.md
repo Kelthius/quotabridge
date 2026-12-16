@@ -1,8 +1,8 @@
-# Easy MCP — Profiles, CLI Sandbox & Dashboard
+# QuotaBridge — Profiles, CLI Sandbox & Dashboard
 
 ## Tool Call Profiles
 
-Stored in `~/.easy-mcp/profiles.json` with 6 hot-switchable built-in profiles plus custom profiles (including Blank Custom empty-allowlist templates), per-project pinning, optional project auto-switch, and 1-click factory reset:
+Stored in `~/.quotabridge/profiles.json` with 6 hot-switchable built-in profiles plus custom profiles (including Blank Custom empty-allowlist templates), per-project pinning, optional project auto-switch, and 1-click factory reset:
 
 - **`Default`** — File Read/Write, Git, Web, Workflow (`read_batch`, `batch`), and Shell/Presets (subject to global toggles).
 - **`C# / .NET`** — Structured `shell: false` tools: `dotnet_build`, `dotnet_test`, `dotnet_format`, `dotnet_project`.
@@ -32,5 +32,5 @@ Entries are validated (`strict` save path in `server/profiles.js`) before they c
 - **Workspace & Native Folder Picker** — Switch active projects on the fly via recent workspaces or the OS folder dialog.
 - **Profiles Drawer** — Switch, create, duplicate, pin, or reset profiles, configure ecosystem settings, and view live REPL logs.
 - **Real-Time Tool Feed & Granular Revert** — SSE-pushed live rows, inline Unified/Split diffs, 1-click Undo/Revert (including per-file revert modal for multi-file batches), and Markdown audit export.
-- **Security Drawer Hardening Controls** — Folder Jail / Secret Guard (+ per-project `.easy-mcpignore`) toggles, arbitrary-shell toggle, `--confirm-writes` approval gate with pending-call overlays, scoped ephemeral token minting/revocation, and optional `--audit-log` JSONL trail at `~/.easy-mcp/audit.jsonl`.
+- **Security Drawer Hardening Controls** — Folder Jail / Secret Guard (+ per-project `.quotabridgeignore`) toggles, arbitrary-shell toggle, `--confirm-writes` approval gate with pending-call overlays, scoped ephemeral token minting/revocation, and optional `--audit-log` JSONL trail at `~/.quotabridge/audit.jsonl`.
 - **Live Console, Sessions, Errors & Jobs** — Filterable log drawer, active session list, transport error log, and clickable background job viewer.

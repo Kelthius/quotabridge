@@ -1,6 +1,6 @@
-# Easy MCP — Hands-On Tutorial
+# QuotaBridge — Hands-On Tutorial
 
-A complete, step-by-step walkthrough for the hardened fork of Easy MCP. By the end you will have connected an AI client to a local project folder, locked down sensitive files, reviewed changes behind an interactive approval gate, run tests without enabling arbitrary shell, and handled the common production pitfalls.
+A complete, step-by-step walkthrough for connecting a web AI with QuotaBridge. By the end you will have connected an AI client to a local project folder, locked down sensitive files, reviewed changes behind an interactive approval gate, run tests without enabling arbitrary shell, and handled the common production pitfalls.
 
 > **New here? You are in the right place.** Steps 1–3 get you connected in about ten minutes. Everything after that is hardening you can adopt incrementally.
 
@@ -16,12 +16,12 @@ You need:
   ```
 - **Zero `npm install`** — this project has no runtime dependencies. `package.json` declares none, and CI verifies that on every run.
 
-Clone the hardened fork (branch `hardened`) and confirm the entry point:
+Clone the repository and confirm the entry point:
 
 ```bash
-git clone https://github.com/Kelthius/easy-mcp.git easy-mcp-hardened
-cd easy-mcp-hardened
-node --check easy-mcp.js
+git clone https://github.com/Kelthius/quotabridge.git
+cd
+node --check serve.js
 node --check server/index.js
 ```
 
@@ -41,10 +41,10 @@ Optional tools (detected automatically, never required):
 Start without exposing anything to the internet. This is the correct first run:
 
 ```bash
-node easy-mcp.js /path/to/your/project --no-tunnel
+node quotabridge.js serve /path/to/your/project --no-tunnel
 ```
 
-Easy MCP binds strictly to loopback (`127.0.0.1`) and opens the dashboard in your default browser:
+QuotaBridge binds strictly to loopback (`127.0.0.1`) and opens the dashboard in your default browser:
 
 ```
 http://127.0.0.1:9494/
@@ -62,7 +62,7 @@ In the dashboard, confirm the startup posture:
 | **Secret Guard** | **ON** | Security drawer — `.env*`, keys, `.ssh/`, `.aws/credentials`, `.npmrc`, `.netrc` are blocked |
 | **Arbitrary Shell** | **OFF** | `execute_command` is hidden/disabled until you explicitly enable it |
 
-If all three match, your first run is already safer than upstream defaults. No telemetry, no update checks, and no third-party assets load from the dashboard.
+If all three match, your first run is already safer than the Easy MCP defaults. No telemetry, no update checks, and no third-party assets load from the dashboard.
 
 ### Explore the dashboard (2 minutes)
 
@@ -75,11 +75,11 @@ Leave the server running; you will reuse this same instance through the next ste
 
 ---
 
-## Step 2: Locking Down Sensitive Files with `.easy-mcpignore`
+## Step 2: Locking Down Sensitive Files with `.quotabridgeignore`
 
-Secret Guard ships with a built-in denylist. `.easy-mcpignore` extends it per-project — drop the file in your project root and rules hot-reload automatically (up to 1,000 patterns, `.gitignore`-style syntax).
+Secret Guard ships with a built-in denylist. `.quotabridgeignore` extends it per-project — drop the file in your project root and rules hot-reload automatically (up to 1,000 patterns, `.gitignore`-style syntax).
 
-Create `.easy-mcpignore` in `/path/to/your/project`:
+Create `.quotabridgeignore` in `/path/to/your/project`:
 
 ```gitignore
 # Protect cloud credentials, Terraform state, and local databases
@@ -119,19 +119,19 @@ Matching files are blocked across `read_file`, `write_file`, `edit_file`, `move_
 
 ## Step 3: Connecting Your AI Client
 
-Easy MCP supports three credential styles. Pick per client:
+QuotaBridge supports three credential styles. Pick per client:
 
 | Method | How it works | Best for |
 |---|---|---|
 | **OAuth 2.1** (recommended) | Bare `/mcp` URL; client redirects to a consent page; you match a 6-character code in the local dashboard and approve | Claude Web, ChatGPT, Gemini Web — no token in any URL |
-| **Scoped Ephemeral Token** | Short-lived `emcp_et_*` token minted in the dashboard, sent as `Authorization: Bearer …` | Quick safe reviews (`mcp:read`, 1-hour TTL), Cursor / CLI clients that support headers |
+| **Scoped Ephemeral Token** | Short-lived `qb_et_*` token minted in the dashboard, sent as `Authorization: Bearer …` | Quick safe reviews (`mcp:read`, 1-hour TTL), Cursor / CLI clients that support headers |
 | **Master Token path** `/mcp/<token>` | The URL *is* the credential | Fallback only, for connectors that cannot send headers |
 
 ### 3a. Claude Web / ChatGPT / Gemini Web via OAuth 2.1
 
 1. Start the server with a tunnel (OAuth redirects must reach you over HTTPS):
    ```bash
-   node easy-mcp.js /path/to/your/project --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60
    ```
 2. In the dashboard connection panel, copy the **URL Only · OAuth 2.1** link (`https://<your-tunnel-host>/mcp` — no token in the URL).
 3. In your AI client's custom MCP connector settings, paste that URL and connect. Not every plan has this setting; see [which plans allow it](DELEGATION.md#1-check-that-the-plan-allows-it).
@@ -146,10 +146,10 @@ For a one-off read-only review, do not hand out your permanent master token:
 
 1. Dashboard → **Security → Scoped Ephemeral Tokens**.
 2. Label it (e.g. `Gemini Web Review`), choose **Read Only (`mcp:read`)** and a TTL — **15 min, 1 hour, 4 hours, or 24 hours** (1–1440 minutes total).
-3. Click **Mint Token** and copy the `emcp_et_…` value.
+3. Click **Mint Token** and copy the `qb_et_…` value.
 4. Pass it as a header where the client supports it:
    ```bash
-   curl -H "Authorization: Bearer emcp_et_REPLACE_ME" https://<your-tunnel-host>/mcp
+   curl -H "Authorization: Bearer qb_et_REPLACE_ME" https://<your-tunnel-host>/mcp
    ```
 5. The token is stored only as a SHA-256 hash **in RAM** — restarting the server revokes it, and it can be revoked anytime from the same dashboard list. Read-only means write/shell tools are rejected even if the AI asks.
 
@@ -160,9 +160,9 @@ For a one-off read-only review, do not hand out your permanent master token:
 ```json
 {
   "mcpServers": {
-    "easy-mcp": {
+    "quotabridge": {
       "url": "https://<your-tunnel-host>/mcp",
-      "headers": { "Authorization": "Bearer emcp_et_REPLACE_ME" }
+      "headers": { "Authorization": "Bearer qb_et_REPLACE_ME" }
     }
   }
 }
@@ -173,9 +173,9 @@ For a one-off read-only review, do not hand out your permanent master token:
 ```json
 {
   "mcpServers": {
-    "easy-mcp": {
+    "quotabridge": {
       "httpUrl": "http://127.0.0.1:9494/mcp",
-      "headers": { "Authorization": "Bearer emcp_et_REPLACE_ME" }
+      "headers": { "Authorization": "Bearer qb_et_REPLACE_ME" }
     }
   }
 }
@@ -186,9 +186,9 @@ For a one-off read-only review, do not hand out your permanent master token:
 ```json
 {
   "mcpServers": {
-    "easy-mcp": {
+    "quotabridge": {
       "serverUrl": "http://127.0.0.1:9494/mcp",
-      "headers": { "Authorization": "Bearer emcp_et_REPLACE_ME" }
+      "headers": { "Authorization": "Bearer qb_et_REPLACE_ME" }
     }
   }
 }
@@ -203,7 +203,7 @@ For local clients you can also start with `--no-tunnel` and reuse Step 1's dashb
 With the gate on, sensitive calls pause until a human approves them in the local dashboard — the direct defense against prompt-injection turning into a silent write.
 
 ```bash
-node easy-mcp.js /path/to/your/project --confirm-writes
+node quotabridge.js serve /path/to/your/project --confirm-writes
 ```
 
 (or tick **"Confirm writes, shell & web fetch in dashboard"** in the Security drawer.)
@@ -212,7 +212,7 @@ node easy-mcp.js /path/to/your/project --confirm-writes
 
 1. Ask the AI to edit a file. The call pauses; the dashboard shows a **Confirm Sensitive Tool Call?** overlay with the tool name, summary, and everything that will run. Known secrets are masked.
 2. **Approve Once** — this single call proceeds. Nothing is remembered; the next sensitive call pauses again.
-3. **Deny** — the call is rejected with `Denied by user in Easy MCP dashboard` and recorded in the feed.
+3. **Deny** — the call is rejected with `Denied by user in QuotaBridge dashboard` and recorded in the feed.
 4. If nobody responds within **120 seconds**, the call times out and is denied automatically.
 
 Gated tools: `write_file`, `write_files`, `edit_file`, `edit_files`, `delete_file`, `move_file`, `create_directory`, `execute_command`, `background_job`, `run_preset`, `set_project`, `execute`, `fetch_url` — plus any write/shell/profile-execution tool, and `batch` calls containing any of them.
@@ -262,14 +262,14 @@ Presets are fixed argv arrays executed with `shell: false` — no shell operator
 For a tunneled session that stays open for a long time:
 
 ```bash
-node easy-mcp.js /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes --audit-log
+node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes --audit-log
 ```
 
 - **`--tunnel-idle-minutes 60`** — after 60 minutes without MCP activity, the public tunnel auto-closes while the local dashboard stays alive. No more forgotten overnight tunnels.
 - **`--audit-log`** — every tool call appends a redacted JSONL record (`ts`, `callId`, `tool`, `ok`, `ms`, `authKind`, `scope`, `clientId`, redacted `summary`/`error`) to:
 
   ```
-  ~/.easy-mcp/audit.jsonl
+  ~/.quotabridge/audit.jsonl
   ```
 
   The file is created `0600` (SID-tightened ACL on Windows), rotates to `audit.jsonl.1` at 5 MB, and contains truncated, secret-redacted summaries only — never arguments or outputs.
@@ -277,10 +277,10 @@ node easy-mcp.js /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes
 Inspect it with:
 
 ```bash
-tail -n 20 ~/.easy-mcp/audit.jsonl
+tail -n 20 ~/.quotabridge/audit.jsonl
 ```
 
-> With `--confirm-writes`, changes are denied after 2 minutes when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.easy-mcpignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
+> With `--confirm-writes`, changes are denied after 2 minutes when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
 
 ---
 
@@ -289,10 +289,10 @@ tail -n 20 ~/.easy-mcp/audit.jsonl
 ### Port conflicts
 
 ```
-Port 9494 is already in use — Easy MCP may already be running. Stop the old instance or use --port <n>.
+Port 9494 is already in use — QuotaBridge may already be running. Stop the old instance or use --port <n>.
 ```
 
-Stop the previous instance (dashboard **Restart**, or `Ctrl+C` in its terminal), or start on another port: `node easy-mcp.js <project> --port 9500`. Remember to use the new port in local client URLs. The dashboard is always loopback-only (`127.0.0.1`); there is no public dashboard by design.
+Stop the previous instance (dashboard **Restart**, or `Ctrl+C` in its terminal), or start on another port: `node quotabridge.js serve <project> --port 9500`. Remember to use the new port in local client URLs. The dashboard is always loopback-only (`127.0.0.1`); there is no public dashboard by design.
 
 ### Cloudflare QUIC/UDP-blocked networks → HTTP/2 fallback
 
@@ -310,15 +310,15 @@ For a stable `*.ts.net` HTTPS URL instead of an ephemeral Cloudflare one:
 
 1. Install Tailscale and `tailscale up` on this machine.
 2. Enable Funnel for the node (in your tailnet admin, or `tailscale funnel` permissions).
-3. Start Easy MCP in funnel mode:
+3. Start QuotaBridge in funnel mode:
    ```bash
-   node easy-mcp.js /path/to/your/project --funnel --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project --funnel --tunnel-idle-minutes 60
    ```
 4. Copy the `https://<machine>.<tailnet>.ts.net/mcp` URL into your AI client.
 
 ### Windows NTFS ACLs
 
-State lives in `~/.easy-mcp/` (keys, OAuth state, audit log). On Windows the server denies inherited ACLs and grants only your user SID (`icacls`) on that directory and sensitive files, matching POSIX `0600`/`0700` elsewhere. If you see permission weirdness, run the server from the same Windows account that owns `~/.easy-mcp` — do not copy that folder between users.
+State lives in `~/.quotabridge/` (keys, OAuth state, audit log). On Windows the server denies inherited ACLs and grants only your user SID (`icacls`) on that directory and sensitive files, matching POSIX `0600`/`0700` elsewhere. If you see permission weirdness, run the server from the same Windows account that owns `~/.quotabridge` — do not copy that folder between users.
 
 ### Rate limits (429s)
 
@@ -329,9 +329,9 @@ Authentication failures are rate-limited per client key and globally (sliding wi
 On first Cloudflare use, `cloudflared` downloads from GitHub with mandatory SHA-256 verification and tar-slip inspection. To pin an exact release:
 
 ```bash
-EASY_MCP_CLOUDFLARED_VERSION=2025.4.0 \
-EASY_MCP_CLOUDFLARED_SHA256=<64-hex-sha256> \
-node easy-mcp.js /path/to/your/project --cloudflare
+QUOTABRIDGE_CLOUDFLARED_VERSION=2025.4.0 \
+QUOTABRIDGE_CLOUDFLARED_SHA256=<64-hex-sha256> \
+node quotabridge.js serve /path/to/your/project --cloudflare
 ```
 
 Both variables must be set together. A checksum mismatch aborts the download — that is the guard working as intended.

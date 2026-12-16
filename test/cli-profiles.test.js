@@ -35,7 +35,7 @@ async function waitForServer(baseUrl) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  throw new Error('Timed out waiting for Easy MCP server');
+  throw new Error('Timed out waiting for QuotaBridge server');
 }
 
 function isPidAlive(pid) {
@@ -64,7 +64,7 @@ function writeFixtures(dir) {
     "const args = process.argv.slice(2);",
     "if (args[0] === 'fail') { console.error('INTENTIONAL_FAILURE'); process.exit(2); }",
     "if (args[0] === 'cwd') { console.log(process.cwd()); process.exit(0); }",
-    "if (args[0] === 'envcheck') { console.log('SECRET=' + (process.env.EASY_MCP_TOKEN || 'SCRUBBED')); process.exit(0); }",
+    "if (args[0] === 'envcheck') { console.log('SECRET=' + (process.env.QUOTABRIDGE_TOKEN || 'SCRUBBED')); process.exit(0); }",
     "if (args[0] === 'stdin') {",
     "  let buf = '';",
     "  process.stdin.setEncoding('utf8');",
@@ -134,9 +134,9 @@ function writeFixtures(dir) {
 }
 
 test('Phase 4: available_paths, execute access control, OAuth scopes, and 3-mode execution engine (oneshot, repl, auto)', async (t) => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-home-'));
-  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-proj-'));
-  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-fix-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-home-'));
+  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-proj-'));
+  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-fix-'));
   t.after(() => {
     try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch {}
     try { fs.rmSync(projDir, { recursive: true, force: true }); } catch {}
@@ -147,7 +147,7 @@ test('Phase 4: available_paths, execute access control, OAuth scopes, and 3-mode
 
   let readOnly = false;
   let disableShell = true; // General shell is OFF!
-  const mgr = createProfileManager({ easyMcpHome: tmpHome });
+  const mgr = createProfileManager({ quotaBridgeHome: tmpHome });
 
   const cliSandbox = {
     ...mgr.getProfile('cli-sandbox'),
@@ -461,10 +461,10 @@ test('Phase 4: available_paths, execute access control, OAuth scopes, and 3-mode
 });
 
 test('Phase 4: live server shell-binary confirmation guard, prompt regex validation, MCP initialize, and REPL cleanup on profile & folder switch', async (t) => {
-  const projA = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-srv-a-'));
-  const projB = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-srv-b-'));
-  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-srv-home-'));
-  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cli-srv-fix-'));
+  const projA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-srv-a-'));
+  const projB = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-srv-b-'));
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-srv-home-'));
+  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-cli-srv-fix-'));
   t.after(() => {
     try { fs.rmSync(projA, { recursive: true, force: true }); } catch {}
     try { fs.rmSync(projB, { recursive: true, force: true }); } catch {}
@@ -489,18 +489,18 @@ test('Phase 4: live server shell-binary confirmation guard, prompt regex validat
       ...process.env,
       HOME: fakeHome,
       USERPROFILE: fakeHome,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: token,
-      EASY_MCP_NO_TUNNEL: '1'
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: token,
+      QUOTABRIDGE_NO_TUNNEL: '1'
     },
     stdio: 'ignore'
   });
   t.after(() => { try { child.kill(); } catch {} });
 
   const html = await waitForServer(baseUrl);
-  const adminMatch = html.match(/<meta name="easy-mcp-admin" content="([^"]+)"/);
+  const adminMatch = html.match(/<meta name="quotabridge-admin" content="([^"]+)"/);
   assert.ok(adminMatch, 'Expected admin token meta tag');
-  const adminHeaders = { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminMatch[1] };
+  const adminHeaders = { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminMatch[1] };
 
   // 1. Reject shell interpreter binary unless allowShellBinary: true
   const shellBinPath = process.platform === 'win32'
@@ -751,9 +751,9 @@ test('Phase 4: live server shell-binary confirmation guard, prompt regex validat
 });
 
 test('Phase A regression fixes: auto+input detach, available_paths in batch, runAutoFresh dup/abort, and closeReplSession in-flight', async (t) => {
-  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-pa-home-'));
-  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-pa-proj-'));
-  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-pa-fix-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-pa-home-'));
+  const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-pa-proj-'));
+  const fixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-pa-fix-'));
   t.after(() => {
     try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch {}
     try { fs.rmSync(projDir, { recursive: true, force: true }); } catch {}
@@ -804,7 +804,7 @@ test('Phase A regression fixes: auto+input detach, available_paths in batch, run
   const insideProjExe = path.join(projDir, 'local-cli.exe');
   fs.writeFileSync(insideProjExe, 'dummy', 'utf8');
 
-  const mgr = createProfileManager({ easyMcpHome: tmpHome });
+  const mgr = createProfileManager({ quotaBridgeHome: tmpHome });
   const cliSandbox = {
     ...mgr.getProfile('cli-sandbox'),
     cliTools: [

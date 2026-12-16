@@ -30,7 +30,7 @@ async function waitForServer(baseUrl) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  throw new Error('Timed out waiting for Easy MCP server');
+  throw new Error('Timed out waiting for QuotaBridge server');
 }
 
 test('countLineDiff computes net additions and removals accurately', () => {
@@ -66,8 +66,8 @@ test('validateSchemaValue rejects type coercion, missing required args, unknown 
 });
 
 test('MCP protocol validation, Mcp-Session-Id enforcement, and tool validation hardening', async (t) => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-proto-home-'));
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-proto-work-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-proto-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-proto-work-'));
 
   fs.writeFileSync(path.join(workDir, 'package.json'), JSON.stringify({ name: 'proto-test', version: '1.0.0' }));
   fs.writeFileSync(path.join(workDir, 'safe_sibling.txt'), 'safe content\n');
@@ -88,11 +88,11 @@ test('MCP protocol validation, Mcp-Session-Id enforcement, and tool validation h
   const child = spawn(process.execPath, [serverEntry, workDir, '--port', String(port), '--no-tunnel', '--enable-shell'], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none'
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none'
     },
     stdio: 'ignore'
   });
@@ -269,13 +269,13 @@ test('MCP protocol validation, Mcp-Session-Id enforcement, and tool validation h
   assert.match(pGet.json.result.messages[0].content.text, /safe_sibling\.txt/);
 
   const rList = await postMcp({ jsonrpc: '2.0', id: 203, method: 'resources/list' }, sid2);
-  assert.ok(rList.json.result.resources.some(r => r.uri === 'easymcp://workspace/summary'));
+  assert.ok(rList.json.result.resources.some(r => r.uri === 'quotabridge://workspace/summary'));
   assert.ok(rList.json.result.resources.some(r => r.name === 'package.json'));
   const rTpl = await postMcp({ jsonrpc: '2.0', id: 204, method: 'resources/templates/list' }, sid2);
-  assert.equal(rTpl.json.result.resourceTemplates[0].uriTemplate, 'easymcp://workspace/file/{path}');
-  const rReadOk = await postMcp({ jsonrpc: '2.0', id: 205, method: 'resources/read', params: { uri: 'easymcp://workspace/file/safe_sibling.txt' } }, sid2);
+  assert.equal(rTpl.json.result.resourceTemplates[0].uriTemplate, 'quotabridge://workspace/file/{path}');
+  const rReadOk = await postMcp({ jsonrpc: '2.0', id: 205, method: 'resources/read', params: { uri: 'quotabridge://workspace/file/safe_sibling.txt' } }, sid2);
   assert.match(rReadOk.json.result.contents[0].text, /safe content/);
-  const rReadSecret = await postMcp({ jsonrpc: '2.0', id: 206, method: 'resources/read', params: { uri: 'easymcp://workspace/file/.env' } }, sid2);
+  const rReadSecret = await postMcp({ jsonrpc: '2.0', id: 206, method: 'resources/read', params: { uri: 'quotabridge://workspace/file/.env' } }, sid2);
   assert.ok(rReadSecret.json.error);
   assert.match(rReadSecret.json.error.message, /Secret Guard/);
 

@@ -132,7 +132,7 @@ function generateVerifyCode() {
 }
 
 function createOAuthManager({
-  easyMcpHome,
+  quotaBridgeHome,
   port,
   getPort,
   getMasterToken,
@@ -144,8 +144,8 @@ function createOAuthManager({
   onStateChanged = () => {}
 }) {
   const resolvePort = () => (typeof getPort === 'function' ? getPort() : port);
-  const oauthClientsFile = path.join(easyMcpHome, 'oauth-clients.json');
-  const oauthTokensFile = path.join(easyMcpHome, 'oauth-tokens.json');
+  const oauthClientsFile = path.join(quotaBridgeHome, 'oauth-clients.json');
+  const oauthTokensFile = path.join(quotaBridgeHome, 'oauth-tokens.json');
 
   function loadOAuthStore(file) {
     try { return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))); }
@@ -214,7 +214,7 @@ function createOAuthManager({
         pruneOAuthTokens();
         const clientsSnap = JSON.stringify(Object.fromEntries(oauthClients));
         const tokensSnap = serializeActiveTokens();
-        await fs.promises.mkdir(easyMcpHome, { recursive: true, mode: 0o700 });
+        await fs.promises.mkdir(quotaBridgeHome, { recursive: true, mode: 0o700 });
         for (const [file, data] of [[oauthClientsFile, clientsSnap], [oauthTokensFile, tokensSnap]]) {
           const tmp = `${file}.tmp.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
           try {
@@ -241,7 +241,7 @@ function createOAuthManager({
   function saveOAuthSync() {
     pruneOAuthTokens();
     try {
-      fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
       for (const [file, data] of [
         [oauthClientsFile, JSON.stringify(Object.fromEntries(oauthClients))],
         [oauthTokensFile, serializeActiveTokens()]
@@ -296,7 +296,7 @@ function createOAuthManager({
     const isLoopback = parsed.protocol === 'http:' && isLoopbackRedirectHost(parsed.hostname);
     const displayName = clientName || parsed.host || 'Unnamed MCP Client';
     const nonce = crypto.randomBytes(16).toString('base64');
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Easy MCP</title>
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize QuotaBridge</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#0d0c0a;color:#f5f0eb;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
 .box{max-width:480px;width:100%;background:#151311;border:1px solid #29241f;border-radius:14px;padding:24px;box-sizing:border-box}
 h1{font-size:18px;margin:0 0 12px}p{font-size:13px;color:#96897b;line-height:1.5;margin:0 0 12px}code{color:#f59e0b;word-break:break-all;font-family:monospace}
@@ -314,7 +314,7 @@ input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-r
 .ok{background:#d9480f;border-color:#d9480f;color:#fff}.no{background:#1a1715;color:#f5f0eb}</style></head>
 <body><div class="box">
 <h1>Authorize MCP Client</h1>
-<p><strong>${escapeHtml(displayName)}</strong> is requesting access to your Easy MCP server. Verify the destination and scope below before approving:</p>
+<p><strong>${escapeHtml(displayName)}</strong> is requesting access to your QuotaBridge server. Verify the destination and scope below before approving:</p>
 <div class="meta">
 <div><strong>Client Name:</strong> <code>${escapeHtml(displayName)}</code></div>
 <div><strong>Client ID:</strong> <code>${escapeHtml(clientId)}</code></div>
@@ -326,18 +326,18 @@ ${clientUri ? `<div><strong>Client URI:</strong> <code>${escapeHtml(clientUri)}<
 ${isLoopback ? '<div class="warn"><strong>Localhost callback:</strong> This client redirects to a local loopback address. Only approve if you just started this authorization yourself on this machine.</div>' : ''}
 ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
 <div class="dash-wait">
-<div class="dash-wait-title">Confirm in your local Easy MCP Dashboard</div>
+<div class="dash-wait-title">Confirm in your local QuotaBridge Dashboard</div>
 <p style="margin:0 0 4px;">Match this verification code in the popup on <code>http://127.0.0.1:${resolvePort()}/</code> and click <strong>Yes</strong>:</p>
 <div class="verify-code">${escapeHtml(verifyCode || '------')}</div>
-<div class="dash-status" id="authStatus">Waiting for Yes / No confirmation in your Easy MCP dashboard…</div>
+<div class="dash-status" id="authStatus">Waiting for Yes / No confirmation in your QuotaBridge dashboard…</div>
 <noscript><p class="warn" style="margin-top:10px;">JavaScript is disabled. After confirming in the dashboard, <a style="color:#f59e0b" href="/oauth/authorize/complete?req_id=${encodeURIComponent(reqId)}">click here to continue</a>.</p></noscript>
 </div>
 <details${showFallbackOpen ? ' open' : ''}>
 <summary>Can't access local dashboard? Approve with Master Token instead</summary>
-<p style="margin-top:10px;">Paste your Easy MCP master token (from the Security sidepanel or <code>~/.easy-mcp/token</code>):</p>
+<p style="margin-top:10px;">Paste your QuotaBridge master token (from the Security sidepanel or <code>~/.quotabridge/token</code>):</p>
 <form method="POST" action="/oauth/authorize">
 <input type="hidden" name="req_id" value="${escapeHtml(reqId)}">
-<input type="password" name="token" placeholder="Paste Easy MCP master token" autocomplete="off" required>
+<input type="password" name="token" placeholder="Paste QuotaBridge master token" autocomplete="off" required>
 <div class="row">
 <button type="submit" name="decision" value="deny" class="no" formnovalidate>Deny</button>
 <button type="submit" name="decision" value="approve" class="ok">Approve Access</button>
@@ -568,7 +568,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       const suffix = url.pathname.slice('/.well-known/oauth-protected-resource'.length) || '/mcp';
       sendJson(res, 200, {
         resource: `${base}${suffix}`,
-        resource_name: version ? `Easy MCP v${version}` : 'Easy MCP',
+        resource_name: version ? `QuotaBridge v${version}` : 'QuotaBridge',
         authorization_servers: [base],
         bearer_methods_supported: ['header'],
         scopes_supported: SUPPORTED_SCOPES
@@ -750,7 +750,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
             clientUri: pending.clientUri || oauthClients.get(pending.clientId)?.clientUri || '',
             redirectUri: pending.redirectUri,
             scope: pending.scope || 'mcp',
-            error: 'Invalid Easy MCP token. Copy the master token from the Security sidepanel and try again.',
+            error: 'Invalid QuotaBridge token. Copy the master token from the Security sidepanel and try again.',
             showFallbackOpen: true
           });
           return true;
@@ -872,7 +872,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
           priorAccess.sort((a, b) => a[1] - b[1]);
           for (const [h] of priorAccess.slice(0, priorAccess.length - 1)) oauthTokens.delete(h);
         }
-        const access = 'emcp_at_' + crypto.randomBytes(32).toString('hex');
+        const access = 'qb_at_' + crypto.randomBytes(32).toString('hex');
         oauthTokens.set(sha256hex(access), {
           type: 'access',
           clientId: cid,
@@ -882,7 +882,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         });
         let refresh = keepRefresh;
         if (!refresh) {
-          refresh = 'emcp_rt_' + crypto.randomBytes(32).toString('hex');
+          refresh = 'qb_rt_' + crypto.randomBytes(32).toString('hex');
           oauthTokens.set(sha256hex(refresh), {
             type: 'refresh',
             clientId: cid,

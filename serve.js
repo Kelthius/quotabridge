@@ -1,12 +1,11 @@
-#!/usr/bin/env node
 /*
- * Easy MCP — launcher
+ * QuotaBridge — launcher
  *
  * Starts the MCP server, opens a Cloudflare quick tunnel (or Tailscale Funnel),
  * and opens the local web dashboard in your browser.
  *
  * Usage:
- *   node easy-mcp.js [project-folder] [--port 9494] [--funnel] [--cloudflare] [--no-tunnel]
+ *   node quotabridge.js serve [project-folder] [--port 9494] [--funnel] [--cloudflare] [--no-tunnel]
  *                    [--no-open] [--read-only] [--enable-shell] [--allow-secrets]
  *                    [--token <token>] [--rotate-token] [--dangerously-skip-jail]
  */
@@ -23,7 +22,7 @@ const { tightenWin32Acl } = require('./server/security');
 let VERSION = '0.0.0';
 try { VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || VERSION; } catch {}
 
-const easyMcpHome = process.env.EASY_MCP_HOME || path.join(os.homedir(), '.easy-mcp');
+const quotaBridgeHome = process.env.QUOTABRIDGE_HOME || path.join(os.homedir(), '.quotabridge');
 
 function isNewerSemver(latest, current) {
   const parse = (v) => String(v || '').replace(/^v/i, '').split('-')[0].split('.').map(n => Number.parseInt(n, 10) || 0);
@@ -42,10 +41,10 @@ function isNewerSemver(latest, current) {
 // itself. Check GitHub for a newer release (or a newer build of the same
 // version) and tell the user how to refresh. Silent on any failure.
 function checkForUpdate() {
-  const configFile = path.join(easyMcpHome, 'config.json');
+  const configFile = path.join(quotaBridgeHome, 'config.json');
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch {}
-  const req = https.get('https://api.github.com/repos/doc-shashank/easy-mcp/releases/latest', { headers: { 'User-Agent': 'easy-mcp' }, timeout: 4000 }, (res) => {
+  const req = https.get('https://api.github.com/repos/Kelthius/quotabridge/releases/latest', { headers: { 'User-Agent': 'quotabridge' }, timeout: 4000 }, (res) => {
     let body = '';
     res.on('data', d => { body += d; });
     res.on('end', () => {
@@ -58,7 +57,7 @@ function checkForUpdate() {
         const seenId = cfg.lastSeenReleaseId;
         const newer = latest && (isNewerSemver(latest, VERSION) || (latest === VERSION && seenId && relId && relId !== seenId));
         if (newer) {
-          const repoUrl = 'https://github.com/doc-shashank/easy-mcp';
+          const repoUrl = 'https://github.com/Kelthius/quotabridge';
           console.log(`\nUpdate available: v${latest} (you have v${VERSION}).`);
           console.log(`To update, run: npx -y ${repoUrl}/archive/refs/tags/${tag}.tar.gz`);
           console.log('Or if running from a cloned repo, run: git pull');
@@ -69,7 +68,7 @@ function checkForUpdate() {
           latestCfg.lastSeenReleaseId = relId;
           const tmp = `${configFile}.tmp.${process.pid}.${Date.now()}`;
           try {
-            fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+            fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
             fs.writeFileSync(tmp, JSON.stringify(latestCfg, null, 2) + '\n', { mode: 0o600 });
             fs.renameSync(tmp, configFile);
           } catch {
@@ -114,8 +113,8 @@ if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
 const VALID_TOKEN_RE = /^[A-Za-z0-9._~-]{12,256}$/;
 
 function writeSecretFile(filePath, content) {
-  fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
-  if (process.platform === 'win32') tightenWin32Acl(easyMcpHome, { isDir: true });
+  fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') tightenWin32Acl(quotaBridgeHome, { isDir: true });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   try {
     fs.writeFileSync(tmp, content, { mode: 0o600 });
@@ -132,15 +131,15 @@ function loadToken() {
   const rotate = args.includes('--rotate-token');
   if (rotate) {
     for (const f of ['oauth-tokens.json', 'oauth-clients.json']) {
-      try { fs.unlinkSync(path.join(easyMcpHome, f)); } catch {}
+      try { fs.unlinkSync(path.join(quotaBridgeHome, f)); } catch {}
     }
   }
   const fromCli = argValue('--token', '');
-  const fromEnv = process.env.EASY_MCP_TOKEN || '';
+  const fromEnv = process.env.QUOTABRIDGE_TOKEN || '';
   if (fromCli || fromEnv) return { token: fromCli || fromEnv, explicit: true };
 
-  const tokenFile = path.join(easyMcpHome, 'token');
-  const keysFile = path.join(easyMcpHome, 'keys.json');
+  const tokenFile = path.join(quotaBridgeHome, 'token');
+  const keysFile = path.join(quotaBridgeHome, 'keys.json');
   let keyStore = null;
   try {
     const parsed = JSON.parse(fs.readFileSync(keysFile, 'utf8'));
@@ -247,11 +246,11 @@ function getProcessCommandLine(pid) {
   return '';
 }
 
-function isExpectedEasyMcpProcess(pid, role) {
+function isExpectedQuotaBridgeProcess(pid, role) {
   const cmd = getProcessCommandLine(pid).toLowerCase();
   if (!cmd) return false;
   if (role === 'server') {
-    return cmd.includes('node') && (cmd.includes('easy-mcp') || cmd.includes('server\\index.js') || cmd.includes('server/index.js'));
+    return cmd.includes('node') && (cmd.includes('quotabridge') || cmd.includes('server\\index.js') || cmd.includes('server/index.js'));
   }
   if (role === 'tunnel') {
     return cmd.includes('cloudflared') || cmd.includes('tailscale');
@@ -260,9 +259,9 @@ function isExpectedEasyMcpProcess(pid, role) {
 }
 
 function killOldInstances() {
-  // One Easy MCP at a time: stop only the previous Easy MCP instance recorded
-  // in ~/.easy-mcp/server.pid after verifying process identity to avoid PID-reuse hazards.
-  const pidFile = path.join(easyMcpHome, 'server.pid');
+  // One QuotaBridge at a time: stop only the previous QuotaBridge instance recorded
+  // in ~/.quotabridge/server.pid after verifying process identity to avoid PID-reuse hazards.
+  const pidFile = path.join(quotaBridgeHome, 'server.pid');
   let rec = null;
   try { rec = JSON.parse(fs.readFileSync(pidFile, 'utf8')); } catch {}
   if (!rec || typeof rec !== 'object') return [];
@@ -272,7 +271,7 @@ function killOldInstances() {
   ].filter(t => Number.isInteger(t.pid) && t.pid > 0 && t.pid !== process.pid);
   const killed = [];
   for (const { pid, role } of targets) {
-    if (!isExpectedEasyMcpProcess(pid, role)) continue;
+    if (!isExpectedQuotaBridgeProcess(pid, role)) continue;
     killed.push(pid);
     try {
       if (process.platform === 'win32') {
@@ -325,10 +324,10 @@ async function main() {
   // pinned to the resolved port and without repeating --rotate-token.
   const launchCmd = [process.execPath, __filename, ...buildRestartArgs(args, PORT)];
   const server = spawn(process.execPath, serverArgs, {
-    env: { ...process.env, EASY_MCP_PORT: String(PORT), EASY_MCP_TOKEN: TOKEN, EASY_MCP_PROJECT: projectDir,
-           ...(TOKEN_EXPLICIT ? { EASY_MCP_TOKEN_EXPLICIT: '1' } : {}),
-           ...(TUNNEL_MODE ? { EASY_MCP_TUNNEL: TUNNEL_MODE } : {}),
-           EASY_MCP_LAUNCH_CMD: JSON.stringify(launchCmd) },
+    env: { ...process.env, QUOTABRIDGE_PORT: String(PORT), QUOTABRIDGE_TOKEN: TOKEN, QUOTABRIDGE_PROJECT: projectDir,
+           ...(TOKEN_EXPLICIT ? { QUOTABRIDGE_TOKEN_EXPLICIT: '1' } : {}),
+           ...(TUNNEL_MODE ? { QUOTABRIDGE_TUNNEL: TUNNEL_MODE } : {}),
+           QUOTABRIDGE_LAUNCH_CMD: JSON.stringify(launchCmd) },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -345,14 +344,14 @@ async function main() {
     process.stdout.write(d);
     if (!browserOpened && !NO_OPEN) {
       stdoutBuf = (stdoutBuf + String(d)).slice(-4096);
-      if (stdoutBuf.includes('Easy MCP server on http://')) openOnce();
+      if (stdoutBuf.includes('QuotaBridge server on http://')) openOnce();
     }
   });
   server.stderr.on('data', d => process.stderr.write(d));
 
-  console.log(`Easy MCP v${VERSION}`);
+  console.log(`QuotaBridge v${VERSION}`);
   console.log(`Project:   ${projectDir}`);
-  if (args.includes('--check-updates') || process.env.EASY_MCP_CHECK_UPDATES === '1') {
+  if (args.includes('--check-updates') || process.env.QUOTABRIDGE_CHECK_UPDATES === '1') {
     checkForUpdate();
   }
   if (SKIP_JAIL) console.log('WARNING: --dangerously-skip-jail is ON. The AI can read, write and run commands anywhere on this machine.');

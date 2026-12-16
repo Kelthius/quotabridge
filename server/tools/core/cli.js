@@ -44,7 +44,7 @@ const tools = [
           const text = [
             ...header,
             '',
-            'No enabled CLI tools are configured in this profile yet. Open the left-side Profiles panel in the Easy MCP dashboard to add allowlisted CLI executable paths.'
+            'No enabled CLI tools are configured in this profile yet. Open the left-side Profiles panel in the QuotaBridge dashboard to add allowlisted CLI executable paths.'
           ].join('\n');
           return {
             text: deps.redactSecrets(text),

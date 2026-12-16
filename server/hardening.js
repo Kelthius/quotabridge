@@ -45,7 +45,7 @@ function createEphemeralTokenStore({ maxTokens = 50, onChange = null } = {}) {
     }
     const cleanLabel = String(label || '').trim().slice(0, 60) || `Scoped (${scopeParsed.scope})`;
     const now = Date.now();
-    const rawToken = 'emcp_et_' + crypto.randomBytes(24).toString('hex');
+    const rawToken = 'qb_et_' + crypto.randomBytes(24).toString('hex');
     const hash = sha256hex(rawToken);
     const id = 'et_' + crypto.randomBytes(6).toString('hex');
     const rec = {
@@ -75,7 +75,7 @@ function createEphemeralTokenStore({ maxTokens = 50, onChange = null } = {}) {
   }
 
   function verify(rawToken) {
-    if (!rawToken || typeof rawToken !== 'string' || !rawToken.startsWith('emcp_et_')) return null;
+    if (!rawToken || typeof rawToken !== 'string' || !rawToken.startsWith('qb_et_')) return null;
     const hash = sha256hex(rawToken);
     const rec = tokens.get(hash);
     if (!rec) return null;
@@ -142,9 +142,9 @@ function createEphemeralTokenStore({ maxTokens = 50, onChange = null } = {}) {
 // ---------------------------------------------------------------------------
 // 2. Optional redacted persistent JSONL audit log (bounded + 0600/ACL)
 // ---------------------------------------------------------------------------
-function createAuditLogger({ easyMcpHome, isEnabled, redact, maxBytes = 5 * 1024 * 1024, onWarn = null } = {}) {
-  const logPath = path.join(easyMcpHome, 'audit.jsonl');
-  const backupPath = path.join(easyMcpHome, 'audit.jsonl.1');
+function createAuditLogger({ quotaBridgeHome, isEnabled, redact, maxBytes = 5 * 1024 * 1024, onWarn = null } = {}) {
+  const logPath = path.join(quotaBridgeHome, 'audit.jsonl');
+  const backupPath = path.join(quotaBridgeHome, 'audit.jsonl.1');
   let aclApplied = false;
 
   function ensurePermissions() {
@@ -152,7 +152,7 @@ function createAuditLogger({ easyMcpHome, isEnabled, redact, maxBytes = 5 * 1024
       if (process.platform !== 'win32') {
         fs.chmodSync(logPath, 0o600);
       } else if (!aclApplied) {
-        tightenWin32Acl(easyMcpHome, { isDir: true });
+        tightenWin32Acl(quotaBridgeHome, { isDir: true });
         tightenWin32Acl(logPath, { isDir: false, onWarn });
         aclApplied = true;
       }
@@ -173,7 +173,7 @@ function createAuditLogger({ easyMcpHome, isEnabled, redact, maxBytes = 5 * 1024
   function write(entry) {
     if (typeof isEnabled === 'function' && !isEnabled()) return false;
     try {
-      fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
       rotateIfNeeded();
       const safeRedact = typeof redact === 'function' ? redact : (s) => String(s ?? '');
       const record = {
@@ -310,7 +310,7 @@ function createApprovalGate({ timeoutMs = 120000, maxPending = 20, onChange = nu
       };
 
       const timer = setTimeout(() => {
-        finish({ approved: false, reason: 'Approval timed out waiting for user confirmation in Easy MCP dashboard' });
+        finish({ approved: false, reason: 'Approval timed out waiting for user confirmation in QuotaBridge dashboard' });
       }, timeoutMs);
       // Deliberately ref'd: the approval timeout may be the only handle
       // keeping the awaited requestApproval() Promise (and its MCP request)
@@ -350,7 +350,7 @@ function createApprovalGate({ timeoutMs = 120000, maxPending = 20, onChange = nu
     }
     const approved = decision === 'approve';
     const rec = entry.record;
-    entry.finish({ approved, reason: approved ? '' : 'Denied by user in Easy MCP dashboard' });
+    entry.finish({ approved, reason: approved ? '' : 'Denied by user in QuotaBridge dashboard' });
     return { ok: true, status: 200, decision, record: rec };
   }
 

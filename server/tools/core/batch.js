@@ -116,7 +116,7 @@ const tools = [
 
       },
       category: 'Workflow',
-      description: 'Execute 1 to 15 mixed or mutating Easy MCP tool calls in a single turn with parallel read waves, sequential write barriers, and unified 1-click Undo. For purely read-only exploration, prefer read_batch instead (readOnlyHint: true). Do not put long-running commands that need intermediate inspection inside batch.',
+      description: 'Execute 1 to 15 mixed or mutating QuotaBridge tool calls in a single turn with parallel read waves, sequential write barriers, and unified 1-click Undo. For purely read-only exploration, prefer read_batch instead (readOnlyHint: true). Do not put long-running commands that need intermediate inspection inside batch.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -664,7 +664,7 @@ const tools = [
 
       },
       category: 'Workflow',
-      description: 'Execute 1 to 15 read-only Easy MCP tool calls in parallel (up to 5 concurrent workers) in a single turn. Prefer read_batch over batch for parallel read-only exploration (reading files, searching, git status/diff, outlines, background_job status/list). Rejects any mutating or command-executing sub-call before execution.',
+      description: 'Execute 1 to 15 read-only QuotaBridge tool calls in parallel (up to 5 concurrent workers) in a single turn. Prefer read_batch over batch for parallel read-only exploration (reading files, searching, git status/diff, outlines, background_job status/list). Rejects any mutating or command-executing sub-call before execution.',
       inputSchema: {
         type: 'object',
         properties: {

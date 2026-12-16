@@ -21,7 +21,7 @@ const { createToolRegistry } = require('../server/tools');
 const { friendlyCloudflareMessage, isCloudflareQuicUdpError } = require('../server/tunnel');
 
 function makeTempProject() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-sec-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'qb-sec-'));
 }
 
 function makeHarness(rootDir, { protectSecrets = true, disableShell = true, readOnly = false, skipJail = false } = {}) {
@@ -218,21 +218,21 @@ test('createRateLimiter enforces per-key, global anti-spoofing, Retry-After, exp
   assert.ok(limiter._size() <= 3);
 });
 
-test('buildSafeChildEnv strips EASY_MCP_* vars and parsePresetCommand / validatePresetEntry enforce shell:false safety', () => {
+test('buildSafeChildEnv strips QUOTABRIDGE_* vars and parsePresetCommand / validatePresetEntry enforce shell:false safety', () => {
   const scrubbed = buildSafeChildEnv({
     PATH: '/usr/bin',
     LOCALAPPDATA: 'C:\\Users\\Test\\AppData\\Local',
-    EASY_MCP_TOKEN: 'secret_token',
-    easy_mcp_home: '/tmp/home',
-    EASY_MCP_PORT: '9494',
+    QUOTABRIDGE_TOKEN: 'secret_token',
+    quotabridge_home: '/tmp/home',
+    QUOTABRIDGE_PORT: '9494',
     CUSTOM_VAR: 'keep'
   });
   assert.equal(scrubbed.PATH, '/usr/bin');
   assert.equal(scrubbed.LOCALAPPDATA, 'C:\\Users\\Test\\AppData\\Local');
   assert.equal(scrubbed.CUSTOM_VAR, 'keep');
-  assert.equal('EASY_MCP_TOKEN' in scrubbed, false);
-  assert.equal('easy_mcp_home' in scrubbed, false);
-  assert.equal('EASY_MCP_PORT' in scrubbed, false);
+  assert.equal('QUOTABRIDGE_TOKEN' in scrubbed, false);
+  assert.equal('quotabridge_home' in scrubbed, false);
+  assert.equal('QUOTABRIDGE_PORT' in scrubbed, false);
 
   assert.deepEqual(parsePresetCommand('npm test'), ['npm', 'test']);
   assert.deepEqual(parsePresetCommand('node -e "console.log(\\"hi\\")"'), ['node', '-e', 'console.log("hi")']);
@@ -248,10 +248,10 @@ test('buildSafeChildEnv strips EASY_MCP_* vars and parsePresetCommand / validate
   assert.throws(() => validatePresetEntry('ok', []), /1 to 64/);
 });
 
-test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outputs, and enforces presets API', async (t) => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-sec-home-'));
-  const workA = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-sec-worka-'));
-  const workB = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-sec-workb-'));
+test('live server scrubs QUOTABRIDGE_* from child processes, redacts tokens in outputs, and enforces presets API', async (t) => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-sec-home-'));
+  const workA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-sec-worka-'));
+  const workB = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-sec-workb-'));
   fs.writeFileSync(path.join(workA, 'package.json'), JSON.stringify({ name: 'proj-a', scripts: { test: 'node --version', lint: 'node --version' } }));
   fs.writeFileSync(path.join(workB, 'Cargo.toml'), '[package]\nname = "proj_b"\n');
 
@@ -269,11 +269,11 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   const child = spawn(process.execPath, [serverEntry, workA, '--port', String(port), '--no-tunnel'], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none'
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none'
     },
     stdio: 'ignore'
   });
@@ -300,7 +300,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  const adminSecret = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+  const adminSecret = html.match(/<meta name="quotabridge-admin" content="([^"]+)">/)?.[1];
   assert.ok(adminSecret);
 
   // Admin gating on new presets routes
@@ -312,13 +312,13 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   assert.equal(unauthSave.status, 401);
 
   const tunBlocked = await fetch(`${baseUrl}/api/presets/suggestions`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret, 'cf-connecting-ip': '203.0.113.9' }
+    headers: { 'X-Quotabridge-Admin': adminSecret, 'cf-connecting-ip': '203.0.113.9' }
   });
   assert.equal(tunBlocked.status, 404);
 
   // Suggestions for workA (package.json)
   const suggRes = await fetch(`${baseUrl}/api/presets/suggestions`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   });
   assert.equal(suggRes.status, 200);
   const suggJson = await suggRes.json();
@@ -327,22 +327,22 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   // Save global + project presets (while Shell is OFF!)
   const saveGlobal = await fetch(`${baseUrl}/api/presets/save`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({
       scope: 'global',
       name: 'envcheck',
-      argv: [process.execPath, '-e', "console.log('GLOBAL:' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(','))"]
+      argv: [process.execPath, '-e', "console.log('GLOBAL:' + Object.keys(process.env).filter(k=>/^QUOTABRIDGE_/i.test(k)).join(','))"]
     })
   });
   assert.equal(saveGlobal.status, 200);
 
   const saveProj = await fetch(`${baseUrl}/api/presets/save`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({
       scope: 'project',
       name: 'envcheck',
-      argv: [process.execPath, '-e', "console.log('PROJECT:' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(','))"]
+      argv: [process.execPath, '-e', "console.log('PROJECT:' + Object.keys(process.env).filter(k=>/^QUOTABRIDGE_/i.test(k)).join(','))"]
     })
   });
   assert.equal(saveProj.status, 200);
@@ -350,7 +350,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   // Also test token redaction in run_preset
   const saveRedact = await fetch(`${baseUrl}/api/presets/save`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({
       scope: 'global',
       name: 'echo_secret',
@@ -368,7 +368,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
     return { status: r.status, json: await r.json() };
   };
 
-  // run_preset works while Shell is OFF, project overrides global, and EASY_MCP_* is absent
+  // run_preset works while Shell is OFF, project overrides global, and QUOTABRIDGE_* is absent
   const pRun = await callTool('run_preset', { name: 'envcheck' });
   assert.equal(pRun.status, 200);
   assert.match(pRun.json.result, /PROJECT:$/m);
@@ -382,7 +382,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   // /api/presets/test executes and returns clean output
   const testRes = await fetch(`${baseUrl}/api/presets/test`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ scope: 'project', name: 'envcheck' })
   });
   assert.equal(testRes.status, 200);
@@ -394,7 +394,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   if (process.platform === 'win32') {
     const saveNpm = await fetch(`${baseUrl}/api/presets/save`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+      headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
       body: JSON.stringify({ scope: 'project', name: 'npmver', command: 'npm --version' })
     });
     assert.equal(saveNpm.status, 200);
@@ -406,7 +406,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   // Switch project to workB -> global preset takes effect and project preset from workA is gone
   const sw = await fetch(`${baseUrl}/api/set-project`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ path: workB })
   });
   assert.equal(sw.status, 200);
@@ -414,15 +414,15 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   assert.equal(pRunB.status, 200);
   assert.match(pRunB.json.result, /GLOBAL:$/m);
 
-  // Enable shell and verify execute_command & background_job scrub EASY_MCP_* and redact tokens
+  // Enable shell and verify execute_command & background_job scrub QUOTABRIDGE_* and redact tokens
   await fetch(`${baseUrl}/api/settings`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ disableShell: false })
   });
 
   const cmdEnv = await callTool('execute_command', {
-    command: `"${process.execPath}" -e "console.log('KEYS=' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(',')); console.log('${masterToken}')"`
+    command: `"${process.execPath}" -e "console.log('KEYS=' + Object.keys(process.env).filter(k=>/^QUOTABRIDGE_/i.test(k)).join(',')); console.log('${masterToken}')"`
   });
   assert.equal(cmdEnv.status, 200);
   assert.match(cmdEnv.json.result, /Exit code: 0/);
@@ -432,7 +432,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
 
   const jobStart = await callTool('background_job', {
     action: 'start',
-    command: `"${process.execPath}" -e "console.log('JOB_KEYS=' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(',')); console.log('${masterToken}'); setTimeout(()=>{}, 800)"`
+    command: `"${process.execPath}" -e "console.log('JOB_KEYS=' + Object.keys(process.env).filter(k=>/^QUOTABRIDGE_/i.test(k)).join(',')); console.log('${masterToken}'); setTimeout(()=>{}, 800)"`
   });
   assert.equal(jobStart.status, 200);
   const jobId = jobStart.json.result.match(/Started (job#\d+)/)?.[1];
@@ -448,7 +448,7 @@ test('live server scrubs EASY_MCP_* from child processes, redacts tokens in outp
   // Delete preset
   const delProj = await fetch(`${baseUrl}/api/presets/delete`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ scope: 'global', name: 'echo_secret' })
   });
   assert.equal(delProj.status, 200);

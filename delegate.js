@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 'use strict';
 
 /**
@@ -34,11 +33,12 @@ const WORKERS = {
 class UsageError extends Error {}
 
 const HELP = `Usage:
-  node delegate.js quota                     Show which subscriptions are ready and what is left
-  node delegate.js run [options] "task"      Give a task to another subscription
-  node delegate.js web "task"                Prepare a task for a web chat connected through Easy MCP
-  node delegate.js collect <id>              Print the answer of an earlier task
-  node delegate.js install <claude|antigravity|codex>
+  node quotabridge.js serve [folder]         Connect a web AI to a project folder (serve --help)
+  node quotabridge.js quota                  Show which subscriptions are ready and what is left
+  node quotabridge.js run [options] "task"   Give a task to another subscription
+  node quotabridge.js web "task"             Prepare a task for a web chat connected through QuotaBridge
+  node quotabridge.js collect <id>           Print the answer of an earlier task
+  node quotabridge.js install <claude|antigravity|codex>
                                              Add the "delegate" skill to that app
 
 Options for run:
@@ -68,7 +68,7 @@ function findBin(name) {
 }
 
 function childEnv() {
-  const env = { ...process.env, EASY_MCP_DELEGATED: '1' };
+  const env = { ...process.env, QUOTABRIDGE_DELEGATED: '1' };
   for (const key of Object.keys(env)) {
     if (API_KEY_VARS.includes(key) || /^CLAUDE_?CODE/.test(key)) delete env[key];
   }
@@ -313,7 +313,7 @@ async function runTask(opts) {
   const candidates = opts.to !== 'auto' ? [opts.to] : rankWorkers({
     installed: installedBins(), buckets: await readAgyQuota(), exclude: [...opts.not, ...hostWorker()]
   });
-  if (!candidates.length) throw new Error('No worker is available. Run "node delegate.js quota" to see why');
+  if (!candidates.length) throw new Error('No worker is available. Run "node quotabridge.js quota" to see why');
 
   for (const name of candidates) {
     const started = Date.now();
@@ -343,11 +343,11 @@ async function runTask(opts) {
 
 function prepareWeb(dir, text) {
   const task = createTask(dir, text);
-  console.log(`Task ${task.id} is ready. Paste this into the web chat that is connected to Easy MCP:
+  console.log(`Task ${task.id} is ready. Paste this into the web chat that is connected to QuotaBridge:
 
-Use the Easy MCP connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Write your full answer to ${task.rel}/result.md with write_file, then reply "done".
+Use the QuotaBridge connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Write your full answer to ${task.rel}/result.md with write_file, then reply "done".
 
-When it says done: node delegate.js collect ${task.id}`);
+When it says done: node quotabridge.js collect ${task.id}`);
 }
 
 function collect(dir, id) {
@@ -359,7 +359,7 @@ function collect(dir, id) {
   printResult({ rel }, text);
 }
 
-const SKILL_MARKER = '<!-- installed by easy-mcp delegate.js -->';
+const SKILL_MARKER = '<!-- installed by quotabridge -->';
 function install(app) {
   const targets = {
     claude: { dir: ['.claude', 'skills'], not: 'claude' },
@@ -373,7 +373,7 @@ function install(app) {
     throw new Error(`${file} already exists and is not ours. Nothing was changed`);
   }
   const skill = fs.readFileSync(path.join(__dirname, 'skills', 'delegate', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n')
-    .replaceAll('{{DELEGATE}}', `node "${__filename.replace(/\\/g, '/')}"`)
+    .replaceAll('{{DELEGATE}}', `node "${path.join(__dirname, 'quotabridge.js').replace(/\\/g, '/')}"`)
     .replaceAll('{{NOT}}', target.not);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${skill.trimEnd()}\n\n${SKILL_MARKER}\n`);
@@ -418,18 +418,18 @@ async function main(argv) {
   if (command === 'install') { install(words[0]); return 0; }
   if (command !== 'run' && command !== 'web') throw new UsageError(`Unknown command "${command}"`);
   // A worker that has the same skill must not pass the task on again.
-  if (process.env.EASY_MCP_DELEGATED) throw new Error('This is already a delegated task. Do it directly');
+  if (process.env.QUOTABRIDGE_DELEGATED) throw new Error('This is already a delegated task. Do it directly');
   opts.text = opts.file ? fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8') : words.join(' ');
   if (!opts.text.trim()) throw new UsageError('The task is empty');
   if (command === 'web') { prepareWeb(opts.dir, opts.text); return 0; }
   return runTask(opts);
 }
 
-if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
+function start(argv) {
+  main(argv).then((code) => { process.exitCode = code; }, (err) => {
     console.error(err instanceof UsageError ? `${err.message}\n\n${HELP}` : `Error: ${err.message}`);
     process.exitCode = err instanceof UsageError ? 2 : 1;
   });
 }
 
-module.exports = { poolState, rankWorkers, parseArgs };
+module.exports = { start, poolState, rankWorkers, parseArgs };

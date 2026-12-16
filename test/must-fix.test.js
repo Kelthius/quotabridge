@@ -1,7 +1,7 @@
 'use strict';
 
 // Regressions for five confirmed failures: silent approval truncation, a regex that
-// froze the server, edits that corrupted non-UTF-8 files, `.easy-mcpignore` files that
+// froze the server, edits that corrupted non-UTF-8 files, `.quotabridgeignore` files that
 // silently stopped protecting, and approval requests missed in a background tab.
 
 const test = require('node:test');
@@ -18,7 +18,7 @@ const { globToRegExp, extractFileOutline } = require('../server/tools/shared/fs-
 const ui = require('../dashboard/app.js');
 
 function tmpDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-mustfix-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-mustfix-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }));
   return dir;
 }
@@ -40,7 +40,7 @@ async function startServer(t, extraArgs = []) {
   const port = await getFreePort();
   const token = 'must_fix_master_token_secret_123456';
   const child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server', 'index.js'), proj, '--port', String(port), '--no-tunnel', ...extraArgs], {
-    env: { ...process.env, EASY_MCP_HOME: home, EASY_MCP_PORT: String(port), EASY_MCP_TOKEN: token, EASY_MCP_TOKEN_EXPLICIT: '1', EASY_MCP_TUNNEL: 'none' },
+    env: { ...process.env, QUOTABRIDGE_HOME: home, QUOTABRIDGE_PORT: String(port), QUOTABRIDGE_TOKEN: token, QUOTABRIDGE_TOKEN_EXPLICIT: '1', QUOTABRIDGE_TUNNEL: 'none' },
     stdio: 'ignore'
   });
   t.after(() => new Promise((resolve) => {
@@ -51,7 +51,7 @@ async function startServer(t, extraArgs = []) {
   const base = `http://127.0.0.1:${port}`;
   let admin = '';
   for (let i = 0; i < 100 && !admin; i++) {
-    try { admin = (await (await fetch(base + '/')).text()).match(/easy-mcp-admin" content="([^"]+)"/)?.[1] || ''; }
+    try { admin = (await (await fetch(base + '/')).text()).match(/quotabridge-admin" content="([^"]+)"/)?.[1] || ''; }
     catch { await new Promise(r => setTimeout(r, 80)); }
   }
   assert.ok(admin, 'server started');
@@ -65,7 +65,7 @@ async function startServer(t, extraArgs = []) {
   };
   const api = (p, body) => fetch(base + p, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': admin },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': admin },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
   return { base, proj, token, call, api };
@@ -206,11 +206,11 @@ test('edit: non-UTF-8 bytes survive an edit and undo restores the exact file', a
   assert.equal(fs.readFileSync(f, 'utf8'), '﻿thé\n');
 });
 
-// --- 4. .easy-mcpignore ----------------------------------------------------
+// --- 4. .quotabridgeignore ----------------------------------------------------
 
 function guardFor(t, ignore, problems = []) {
   const dir = tmpDir(t);
-  if (ignore !== null) fs.writeFileSync(path.join(dir, '.easy-mcpignore'), ignore);
+  if (ignore !== null) fs.writeFileSync(path.join(dir, '.quotabridgeignore'), ignore);
   const guard = createPathGuard({
     getProjectRoot: () => dir,
     isSkipJail: () => false,
@@ -255,10 +255,10 @@ test('ignore file: rules that cannot be trusted block access and say why', (t) =
     assert.equal(g.blocked('private/a.txt'), true, name);
     assert.equal(g.blocked('public.txt'), true, name);
     assert.match(g.guard.getProjectIgnoreSummary().problem, why, name);
-    assert.throws(() => g.guard.assertNotSensitive(path.join(g.dir, 'public.txt')), /\.easy-mcpignore/);
+    assert.throws(() => g.guard.assertNotSensitive(path.join(g.dir, 'public.txt')), /\.quotabridgeignore/);
     assert.equal(problems.length, 1, `${name}: reported once`);
     // Fixing the file restores access without a restart.
-    fs.writeFileSync(path.join(g.dir, '.easy-mcpignore'), 'private/\n');
+    fs.writeFileSync(path.join(g.dir, '.quotabridgeignore'), 'private/\n');
     assert.equal(g.blocked('public.txt'), false, name);
     assert.equal(g.blocked('private/a.txt'), true, name);
   }
@@ -279,8 +279,8 @@ test('hostile rules, outlines and argument lists stay cheap', (t) => {
 });
 
 test('misspelled options stop the start, and --help explains', () => {
-  for (const entry of ['easy-mcp.js', 'server.js']) {
-    const run = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', entry), ...a], { encoding: 'utf8', timeout: 15000 });
+  for (const entry of ['serve', 'server.js']) {
+    const run = (...a) => spawnSync(process.execPath, [...(entry === 'serve' ? [path.join(__dirname, '..', 'quotabridge.js'), 'serve'] : [path.join(__dirname, '..', entry)]), ...a], { encoding: 'utf8', timeout: 15000 });
     const typo = run('--no-tunnel', '--confirm-write');
     assert.equal(typo.status, 2);
     assert.match(typo.stderr, /Unknown option: --confirm-write\n/);
@@ -301,7 +301,7 @@ test('Windows: the user SID is found even with Git tools first on PATH', { skip:
 
 test('dashboard: tool and sign-in approvals both raise the tab title', () => {
   const tool = { id: 'apr_1', tool: 'write_file' };
-  assert.equal(ui.pendingApprovalAlert({}).title, 'Easy MCP');
+  assert.equal(ui.pendingApprovalAlert({}).title, 'QuotaBridge');
   assert.match(ui.pendingApprovalAlert({ pendingToolApprovals: [tool] }).title, /^\(1\) Approval needed.*write_file/);
   assert.match(ui.pendingApprovalAlert({ pendingOAuthRequests: [{ reqId: 'r', verifyCode: '123456' }] }).title, /123456/);
   const both = ui.pendingApprovalAlert({ pendingToolApprovals: [tool], pendingOAuthRequests: [{ reqId: 'r', verifyCode: '1' }] });

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Easy MCP</title>
-<meta name="easy-mcp-admin" content="__EASY_MCP_ADMIN__">
+<title>QuotaBridge</title>
+<meta name="quotabridge-admin" content="__QUOTABRIDGE_ADMIN__">
 <link rel="stylesheet" href="/dashboard/style.css">
 </head>
 <body>
@@ -37,7 +37,7 @@
       <span id="statusLine">INITIALIZING...</span>
     </div>
     <br>
-    <div class="logo-mk">EASY MCP</div>
+    <div class="logo-mk">QUOTABRIDGE</div>
     <p class="hero-subtitle">
       One <span class="glow-text">MCP</span> endpoint for every web AI client.
     </p>
@@ -53,7 +53,7 @@
     <button type="button" class="btn alert-btn" onclick="saveSetting('disableShell', true)">Turn Shell Off</button>
   </div>
   <div class="danger-alert" id="ignoreWarn">
-    <div class="alert-text"><strong>⚠ FILE ACCESS BLOCKED:</strong> <kbd>.easy-mcpignore</kbd> cannot be applied: <span id="ignoreWarnText"></span>. AI clients cannot open any file until you fix it.</div>
+    <div class="alert-text"><strong>⚠ FILE ACCESS BLOCKED:</strong> <kbd>.quotabridgeignore</kbd> cannot be applied: <span id="ignoreWarnText"></span>. AI clients cannot open any file until you fix it.</div>
   </div>
   <div class="danger-alert warn-alert" id="secretsWarn">
     <div class="alert-text"><strong>⚠ SECRET GUARD IS OFF:</strong> AI clients can read, search, and modify <code>.env</code> files, private keys, certificates, and credentials inside your workspace.</div>
@@ -180,10 +180,10 @@
           </label>
         </div>
 
-        <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; Easy MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
+        <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; QuotaBridge only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
           <div class="toggle-meta">
             <div class="t-title">Disable Shell Execution <span class="pill info profile-override-pill" id="shellProfileOverrideBadge" style="display:none;"></span></div>
-            <div class="t-desc">Shell is OFF by default. Models reason and search on their own cloud VMs — Easy MCP only syncs files. Turn shell on only when the model needs to run tests or a build on this machine.</div>
+            <div class="t-desc">Shell is OFF by default. Models reason and search on their own cloud VMs — QuotaBridge only syncs files. Turn shell on only when the model needs to run tests or a build on this machine.</div>
           </div>
           <label class="switch" id="disableShellSwitch">
             <input type="checkbox" id="togDisableShell" onchange="toggleDisableShell(this.checked)">
@@ -191,7 +191,7 @@
           </label>
         </div>
 
-        <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.easy-mcp/config.json.">
+        <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.quotabridge/config.json.">
           <div class="toggle-meta">
             <div class="t-title">Allowlisted Presets (<code>run_preset</code>)</div>
             <div class="t-desc" id="presetsSummary">0 configured · runs allowlisted commands without a shell</div>
@@ -361,14 +361,14 @@
 
   </div>
 
-  <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>Easy MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.</p>
+  <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>QuotaBridge is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.</p>
 </div>
 
 <!-- First-visit intro -->
 <div id="introOverlay">
   <div id="introCard">
-    <h2>Welcome to Easy MCP</h2>
-    <p>Easy MCP connects this folder to your web AI through the <strong>built-in MCP connector</strong> of Gemini, Claude or ChatGPT — the standard, official way those clients talk to tools. <strong>No wrapper, no proxy, no browser automation, no cookies, no login scraping.</strong> You chat in the web AI yourself; the model calls these tools through its own connector.</p>
+    <h2>Welcome to QuotaBridge</h2>
+    <p>QuotaBridge connects this folder to your web AI through the <strong>built-in MCP connector</strong> of Gemini, Claude or ChatGPT — the standard, official way those clients talk to tools. <strong>No wrapper, no proxy, no browser automation, no cookies, no login scraping.</strong> You chat in the web AI yourself; the model calls these tools through its own connector.</p>
     <p>What the tools do is replace manual hand operations: reading a file, editing code, listing a folder — the same things you would copy-paste by hand, automated.</p>
     <p>All reasoning and web search happen on the model's cloud infrastructure. <strong>Nothing runs on this machine unless you grant it:</strong> file access is jailed to your project folder, and shell is off by default — it is almost only needed to run tests, and the model will ask when it does.</p>
     <p>Keep your MCP link private — it is the key to this folder.</p>
@@ -411,7 +411,7 @@
 <aside id="consoleDrawer" aria-hidden="true">
   <div class="drawer-head" style="margin-bottom:12px;">
     <h2 style="font-family:'JetBrains Mono',monospace;display:flex;align-items:center;gap:8px;color:#f5f0eb;">
-      <span style="color:var(--gold);">&gt;_</span> Easy MCP Console
+      <span style="color:var(--gold);">&gt;_</span> QuotaBridge Console
     </h2>
     <div style="display:flex;gap:6px;">
       <button class="btn" type="button" style="padding:6px 10px;font-size:11px;" onclick="copyConsoleLog(this)">Copy</button>
@@ -502,7 +502,7 @@
   <div class="sec-section">
     <div class="sec-title">
       <span>Stored Master Tokens</span>
-      <span class="mono muted" style="font-size:10px;">~/.easy-mcp/keys.json</span>
+      <span class="mono muted" style="font-size:10px;">~/.quotabridge/keys.json</span>
     </div>
     <div id="savedKeysList" class="key-list"></div>
     <div class="key-form">
@@ -526,7 +526,7 @@
   <div class="sec-section">
     <div class="sec-title">
       <span>Hardening Controls</span>
-      <span class="mono muted" id="projectIgnoreStatus" style="font-size:11px;">.easy-mcpignore: off</span>
+      <span class="mono muted" id="projectIgnoreStatus" style="font-size:11px;">.quotabridgeignore: off</span>
     </div>
     <div class="key-form" style="gap:10px;">
       <label class="check-pill" style="color:var(--text);font-size:12px;">
@@ -539,7 +539,7 @@
       </label>
       <label class="check-pill" style="color:var(--text);font-size:12px;">
         <input type="checkbox" id="auditLogToggle" onchange="saveSetting('auditLogEnabled', this.checked)">
-        <span>Write redacted JSONL audit log (<code>~/.easy-mcp/audit.jsonl</code>)</span>
+        <span>Write redacted JSONL audit log (<code>~/.quotabridge/audit.jsonl</code>)</span>
       </label>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
         <label for="tunnelIdleSelect" style="color:var(--text);">Tunnel idle auto-stop</label>
@@ -617,7 +617,7 @@
     <button class="btn" type="button" onclick="closePresetsDrawer()">Close</button>
   </div>
   <p class="muted" style="font-size:12px;line-height:1.5;margin-bottom:14px;">
-    Presets let the AI run specific commands with <code>shell: false</code> even while arbitrary Shell is OFF. Stored exclusively in <code>~/.easy-mcp/config.json</code> outside your project folder.
+    Presets let the AI run specific commands with <code>shell: false</code> even while arbitrary Shell is OFF. Stored exclusively in <code>~/.quotabridge/config.json</code> outside your project folder.
   </p>
 
   <div class="sec-section">
@@ -731,7 +731,7 @@
         </select>
       </div>
       <div class="key-form-foot">
-        <span class="muted" style="font-size:11px;">Stored in <code>~/.easy-mcp/profiles.json</code></span>
+        <span class="muted" style="font-size:11px;">Stored in <code>~/.quotabridge/profiles.json</code></span>
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn" style="padding:5px 10px;font-size:11px;" onclick="closeProfileDetailDrawer()">Cancel</button>
           <button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:11px;" onclick="createNewProfileFromTemplate(this)">Create</button>
@@ -749,7 +749,7 @@
 <div id="oauthApprovalOverlay">
   <div class="modal-card">
     <h2>Approve MCP Client Access?</h2>
-    <p>An AI client is requesting OAuth 2.1 access to your Easy MCP server. Confirm the details and verification code match your browser tab:</p>
+    <p>An AI client is requesting OAuth 2.1 access to your QuotaBridge server. Confirm the details and verification code match your browser tab:</p>
     <div class="verify-code-box">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);">Verification Code</div>
       <div class="verify-code-val" id="oauthPopCode">------</div>

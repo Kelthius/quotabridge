@@ -16,7 +16,7 @@ Instead:
 In-scope security boundaries (see [docs/SECURITY.md](docs/SECURITY.md) for full details):
 - Loopback-only enforcement of `/`, `/dashboard`, and `/api/*`
 - Folder Jail & symlink/ADS containment when `--dangerously-skip-jail` is OFF
-- Secret Guard & `.easy-mcpignore` enforcement across file, search, and git tools
+- Secret Guard & `.quotabridgeignore` enforcement across file, search, and git tools
 - OAuth 2.1, Ephemeral Token, and Master Token authentication & scope enforcement
 - `fetch_url` SSRF protections
 - CLI Sandbox (`cli_restricted`), `run_preset` (`shell: false`), and Windows `.cmd`/`.bat` argument handling
@@ -24,4 +24,4 @@ In-scope security boundaries (see [docs/SECURITY.md](docs/SECURITY.md) for full 
 
 Out-of-scope by design:
 - Actions taken when the local operator explicitly enables `--enable-shell`, `--dangerously-skip-jail`, or `--allow-secrets`
-- Local processes already running under the same OS user account reading `~/.easy-mcp/`
+- Local processes already running under the same OS user account reading `~/.quotabridge/`

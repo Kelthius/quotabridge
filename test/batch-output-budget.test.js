@@ -14,7 +14,7 @@ const read = (path, id) => ({ tool: 'read_file', id, arguments: { path, start_li
 const bodies = text => text.split(/\n\n=== \[\d+\/\d+\] [^\n]+ ===\n/).slice(1);
 
 function workspace(t, files, redactSecrets) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-budget-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-budget-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6 }));
   for (const [file, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), body);
   const policy = {

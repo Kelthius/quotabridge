@@ -33,7 +33,7 @@ async function waitForServer(baseUrl) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  throw new Error('Timed out waiting for Easy MCP server');
+  throw new Error('Timed out waiting for QuotaBridge server');
 }
 
 test('dashboard UI helpers cover all 38 tools, hide empty/dot args, show filenames in call list, and handle large diffs cleanly', () => {
@@ -477,8 +477,8 @@ test('dashboard UI helpers cover all 38 tools, hide empty/dot args, show filenam
 });
 
 test('live server records tool results in /api/call-details, omits bloat in /api/dashboard, and enriches jobs', async (t) => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-ui-home-'));
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-ui-work-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-ui-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-ui-work-'));
 
   const bigInitial = Array.from({ length: 450 }, (_, i) => `const line_${i} = "padding_value_${i}_abcdef";`).join('\n');
   const bigUpdated = Array.from({ length: 450 }, (_, i) => `const updated_${i} = "new_padding_value_${i}_ghijkl";`).join('\n');
@@ -491,11 +491,11 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   const child = spawn(process.execPath, [serverEntry, workDir, '--port', String(port), '--no-tunnel', '--enable-shell'], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none'
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none'
     },
     stdio: 'ignore'
   });
@@ -513,7 +513,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
 
   const baseUrl = `http://127.0.0.1:${port}`;
   const html = await waitForServer(baseUrl);
-  const adminSecret = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+  const adminSecret = html.match(/<meta name="quotabridge-admin" content="([^"]+)">/)?.[1];
   assert.ok(adminSecret);
 
   // Confirm new HTML table headers, card order (jobs below sessions), warning banners, presets drawer, & sidepanel header markup
@@ -588,7 +588,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   await callToolHttp('background_job', { action: 'stop', id: 'job#1' });
 
   const dashRes = await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   });
   assert.equal(dashRes.status, 200);
   const dash = await dashRes.json();
@@ -616,7 +616,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
       assert.equal(rec.canRevert, true, 'batch with write sub-call must expose canRevert');
     }
     const detRes = await fetch(`${baseUrl}/api/call-details?id=${rec.id}`, {
-      headers: { 'X-Easy-Mcp-Admin': adminSecret }
+      headers: { 'X-Quotabridge-Admin': adminSecret }
     });
     assert.equal(detRes.status, 200);
     const det = await detRes.json();
@@ -631,7 +631,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   const errRec = byTool.get('background_job:false');
   assert.ok(errRec);
   const errDet = await (await fetch(`${baseUrl}/api/call-details?id=${errRec.id}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(errDet.ok, false);
   assert.match(errDet.error, /Unknown job: missing-job/);
@@ -639,7 +639,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   const bigEditRec = byTool.get('edit_file:true');
   assert.ok(bigEditRec);
   const bigEditDet = await (await fetch(`${baseUrl}/api/call-details?id=${bigEditRec.id}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(bigEditDet.running, false);
   assert.equal(bigEditDet.meta.edits[0].removedTruncated, true);
@@ -654,13 +654,13 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   const liveDeadline = Date.now() + 5000;
   while (Date.now() < liveDeadline) {
     const dLive = await (await fetch(`${baseUrl}/api/dashboard`, {
-      headers: { 'X-Easy-Mcp-Admin': adminSecret }
+      headers: { 'X-Quotabridge-Admin': adminSecret }
     })).json();
     const match = (dLive.inFlightCalls || []).find(c => c.tool === 'execute_command');
     if (match) {
       liveCallId = match.id;
       const liveDetRes = await fetch(`${baseUrl}/api/call-details?id=${liveCallId}`, {
-        headers: { 'X-Easy-Mcp-Admin': adminSecret }
+        headers: { 'X-Quotabridge-Admin': adminSecret }
       });
       if (liveDetRes.status === 200) {
         const liveDet = await liveDetRes.json();
@@ -679,7 +679,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   assert.equal(seenChunk1, true, 'Expected /api/call-details to stream LIVE_CHUNK_1 while running');
 
   const doneDet = await (await fetch(`${baseUrl}/api/call-details?id=${liveCallId}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(doneDet.running, false);
   assert.equal(doneDet.ok, true);
@@ -697,7 +697,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   const batchLiveDeadline = Date.now() + 5000;
   while (Date.now() < batchLiveDeadline) {
     const dBatchLive = await (await fetch(`${baseUrl}/api/dashboard`, {
-      headers: { 'X-Easy-Mcp-Admin': adminSecret }
+      headers: { 'X-Quotabridge-Admin': adminSecret }
     })).json();
     const bLive = (dBatchLive.inFlightCalls || []).find(c => c.tool === 'batch');
     if (bLive && bLive.totalSteps === 2 && Array.isArray(bLive.liveSteps) && bLive.liveSteps.length >= 1) {
@@ -713,7 +713,7 @@ test('live server records tool results in /api/call-details, omits bloat in /api
 
   // Hidden / profile-blocked tools report policyHidden/profileBlocked, reject manual toggling, and auto-enable when lifted
   const dashTools1 = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   const setProj1 = dashTools1.allTools.find(t => t.name === 'set_project');
   const dotnetBuild1 = dashTools1.allTools.find(t => t.name === 'dotnet_build');
@@ -724,14 +724,14 @@ test('live server records tool results in /api/call-details, omits bloat in /api
 
   const rejHiddenToggle = await fetch(`${baseUrl}/api/tools`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ name: 'set_project', enabled: true })
   });
   assert.equal(rejHiddenToggle.status, 400);
 
   const rejBlockedToggle = await fetch(`${baseUrl}/api/tools`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ name: 'dotnet_build', enabled: true })
   });
   assert.equal(rejBlockedToggle.status, 400);
@@ -739,12 +739,12 @@ test('live server records tool results in /api/call-details, omits bloat in /api
   // Lifting profile block automatically exposes dotnet_build as ON (not disabled)
   const actCs = await fetch(`${baseUrl}/api/profiles/activate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ id: 'csharp' })
   });
   assert.equal(actCs.status, 200);
   const dashTools2 = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   const dotnetBuild2 = dashTools2.allTools.find(t => t.name === 'dotnet_build');
   assert.equal(dotnetBuild2.profileBlocked, false);
@@ -857,9 +857,9 @@ test('dashboard v2.6 UX & engine upgrades: toasts, tools filter, FAB popover, ho
 });
 
 test('live server supports /api/events SSE push, running batch step status, granular batch revert, and /api/cli/repl-logs', async (t) => {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-v26-home-'));
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-v26-work-'));
-  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-v26-bin-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-v26-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-v26-work-'));
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-v26-bin-'));
 
   fs.writeFileSync(path.join(workDir, 'g1.txt'), 'orig-1\n');
   fs.writeFileSync(path.join(workDir, 'g2.txt'), 'orig-2\n');
@@ -883,11 +883,11 @@ test('live server supports /api/events SSE push, running batch step status, gran
   const child = spawn(process.execPath, [serverEntry, workDir, '--port', String(port), '--no-tunnel', '--enable-shell'], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none'
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none'
     },
     stdio: 'ignore'
   });
@@ -904,7 +904,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
 
   const baseUrl = `http://127.0.0.1:${port}`;
   const html = await waitForServer(baseUrl);
-  const adminMatch = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/);
+  const adminMatch = html.match(/<meta name="quotabridge-admin" content="([^"]+)">/);
   assert.ok(adminMatch);
   const adminSecret = adminMatch[1];
 
@@ -923,7 +923,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
 
   const sseAc = new AbortController();
   const sseRes = await fetch(`${baseUrl}/api/events`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret, 'Accept': 'text/event-stream' },
+    headers: { 'X-Quotabridge-Admin': adminSecret, 'Accept': 'text/event-stream' },
     signal: sseAc.signal
   });
   assert.equal(sseRes.status, 200);
@@ -974,7 +974,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   const runDeadline = Date.now() + 5000;
   while (Date.now() < runDeadline) {
     const dLive = await (await fetch(`${baseUrl}/api/dashboard`, {
-      headers: { 'X-Easy-Mcp-Admin': adminSecret }
+      headers: { 'X-Quotabridge-Admin': adminSecret }
     })).json();
     const bLive = (dLive.inFlightCalls || []).find(c => c.tool === 'batch');
     const step2 = bLive && Array.isArray(bLive.liveSteps) ? bLive.liveSteps.find(s => s.index === 2) : null;
@@ -998,13 +998,13 @@ test('live server supports /api/events SSE push, running batch step status, gran
   });
   assert.equal(multiWriteRes.success, true);
   const dashAfterWrite = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   const batchCall = dashAfterWrite.recentCalls.find(c => c.tool === 'batch' && c.canRevert);
   assert.ok(batchCall, 'Expected revertible multi-file batch call');
 
   const detBefore = await (await fetch(`${baseUrl}/api/call-details?id=${batchCall.id}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(detBefore.canPartialRevert, true);
   assert.equal(detBefore.entries.length, 2);
@@ -1012,7 +1012,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   // Revert only entry 0 (g1.txt)
   const partRevRes = await (await fetch(`${baseUrl}/api/revert-call`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ id: batchCall.id, entryIndices: [0] })
   })).json();
   assert.equal(partRevRes.success, true);
@@ -1022,7 +1022,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   assert.equal(fs.readFileSync(path.join(workDir, 'g2.txt'), 'utf8'), 'changed-2\n');
 
   const detPartial = await (await fetch(`${baseUrl}/api/call-details?id=${batchCall.id}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(detPartial.partialReverted, true);
   assert.equal(detPartial.reverted, false);
@@ -1033,7 +1033,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   // Revert remaining entry 1 (g2.txt)
   const remRevRes = await (await fetch(`${baseUrl}/api/revert-call`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ id: batchCall.id, entryIndices: [1] })
   })).json();
   assert.equal(remRevRes.success, true);
@@ -1050,16 +1050,16 @@ test('live server supports /api/events SSE push, running batch step status, gran
   });
   assert.equal(moveBatchRes.success, true);
   const dashAfterMove = await (await fetch(`${baseUrl}/api/dashboard`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   const moveBatchCall = dashAfterMove.recentCalls[0];
   const moveDet = await (await fetch(`${baseUrl}/api/call-details?id=${moveBatchCall.id}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(moveDet.canPartialRevert, false);
   const badPartial = await fetch(`${baseUrl}/api/revert-call`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ id: moveBatchCall.id, entryIndices: [1] })
   });
   assert.equal(badPartial.status, 400);
@@ -1067,7 +1067,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   // 4. Active REPL live transcript via GET /api/cli/repl-logs with secret redaction
   const saveCliProf = await fetch(`${baseUrl}/api/profiles/save`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({
       profile: {
         id: 'repl-test',
@@ -1093,7 +1093,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
   assert.equal(saveCliProf.status, 200);
   const actCliProf = await fetch(`${baseUrl}/api/profiles/activate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ id: 'repl-test' })
   });
   assert.equal(actCliProf.status, 200);
@@ -1107,7 +1107,7 @@ test('live server supports /api/events SSE push, running batch step status, gran
 
   const replKey = 'repl-test::minirepl';
   const replLogsRes = await (await fetch(`${baseUrl}/api/cli/repl-logs?key=${encodeURIComponent(replKey)}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   })).json();
   assert.equal(replLogsRes.success, true);
   assert.equal(replLogsRes.identifier, 'minirepl');
@@ -1118,12 +1118,12 @@ test('live server supports /api/events SSE push, running batch step status, gran
 
   const stopReplRes = await fetch(`${baseUrl}/api/cli/repl-stop`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': adminSecret },
     body: JSON.stringify({ key: replKey })
   });
   assert.equal(stopReplRes.status, 200);
   const replLogsAfterStop = await fetch(`${baseUrl}/api/cli/repl-logs?key=${encodeURIComponent(replKey)}`, {
-    headers: { 'X-Easy-Mcp-Admin': adminSecret }
+    headers: { 'X-Quotabridge-Admin': adminSecret }
   });
   assert.equal(replLogsAfterStop.status, 404);
 });

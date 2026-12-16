@@ -40,8 +40,8 @@ async function getFreePort() {
 }
 
 async function startServer(t, { workDir, extraArgs = [], extraEnv = {} } = {}) {
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-hard-home-'));
-  const projDir = workDir || fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-hard-work-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-hard-home-'));
+  const projDir = workDir || fs.mkdtempSync(path.join(os.tmpdir(), 'qb-hard-work-'));
   const port = await getFreePort();
   const masterToken = 'hardened_master_token_secret_123456';
   const serverEntry = path.resolve(__dirname, '..', 'server', 'index.js');
@@ -49,11 +49,11 @@ async function startServer(t, { workDir, extraArgs = [], extraEnv = {} } = {}) {
   const child = spawn(process.execPath, [serverEntry, projDir, '--port', String(port), '--no-tunnel', ...extraArgs], {
     env: {
       ...process.env,
-      EASY_MCP_HOME: homeDir,
-      EASY_MCP_PORT: String(port),
-      EASY_MCP_TOKEN: masterToken,
-      EASY_MCP_TOKEN_EXPLICIT: '1',
-      EASY_MCP_TUNNEL: 'none',
+      QUOTABRIDGE_HOME: homeDir,
+      QUOTABRIDGE_PORT: String(port),
+      QUOTABRIDGE_TOKEN: masterToken,
+      QUOTABRIDGE_TOKEN_EXPLICIT: '1',
+      QUOTABRIDGE_TUNNEL: 'none',
       ...extraEnv
     },
     stdio: 'ignore'
@@ -88,7 +88,7 @@ async function startServer(t, { workDir, extraArgs = [], extraEnv = {} } = {}) {
     } catch {}
     await new Promise(r => setTimeout(r, 80));
   }
-  const adminSecret = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+  const adminSecret = html.match(/<meta name="quotabridge-admin" content="([^"]+)">/)?.[1];
   assert.ok(adminSecret, 'Dashboard should expose admin secret on loopback');
   return { baseUrl, homeDir, projDir, masterToken, adminSecret, html, headers };
 }
@@ -99,7 +99,7 @@ test('canonical path helpers agree on project roots (Windows 8.3 short-path regr
   // (keeps RUNNER~1) while resolveCanonicalPath() used realpathSync.native
   // (expands to runneradmin), so isOutsideRoot() falsely rejected every
   // in-jail tmp file. Both helpers must now produce identical roots.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-canon-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-canon-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }));
   fs.writeFileSync(path.join(dir, 'a.txt'), 'hello\n');
 
@@ -127,8 +127,8 @@ test('canonical path helpers agree on project roots (Windows 8.3 short-path regr
   assert.doesNotThrow(() => guard.resolveInProject('a.txt'));
 });
 
-test('hardening unit: .easy-mcpignore rules, tunnel-aware rate keys, bare interpreter guard, and idle watchdog', (t) => {
-  // 1. .easy-mcpignore parsing & matching
+test('hardening unit: .quotabridgeignore rules, tunnel-aware rate keys, bare interpreter guard, and idle watchdog', (t) => {
+  // 1. .quotabridgeignore parsing & matching
   const rules = parseIgnorePatterns('# comment\n\nservice-account.json\n*.tfstate\nprivate_vault/\n/root-only.txt\n');
   assert.equal(matchIgnoreRules('service-account.json', rules), true);
   assert.equal(matchIgnoreRules('config/service-account.json', rules), true);
@@ -138,9 +138,9 @@ test('hardening unit: .easy-mcpignore rules, tunnel-aware rate keys, bare interp
   assert.equal(matchIgnoreRules('sub/root-only.txt', rules), false);
   assert.equal(matchIgnoreRules('src/index.js', rules), false);
 
-  const tmpProj = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-ignore-'));
+  const tmpProj = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-ignore-'));
   t.after(() => fs.rmSync(tmpProj, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(tmpProj, '.easy-mcpignore'), 'secrets.yaml\n*.sqlite\nvault/\n');
+  fs.writeFileSync(path.join(tmpProj, '.quotabridgeignore'), 'secrets.yaml\n*.sqlite\nvault/\n');
   fs.mkdirSync(path.join(tmpProj, 'vault'), { recursive: true });
   fs.writeFileSync(path.join(tmpProj, 'secrets.yaml'), 'api_key: 123\n');
   fs.writeFileSync(path.join(tmpProj, 'vault', 'creds.txt'), 'secret\n');
@@ -179,9 +179,9 @@ test('hardening unit: .easy-mcpignore rules, tunnel-aware rate keys, bare interp
   assert.equal(lim.checkKeyOnly('legit').allowed, true);
 
   // 4. Bare scripting interpreters blocked unless defaultArgs pins a script or allowShellBinary=true
-  const profHome = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-prof-'));
+  const profHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-prof-'));
   t.after(() => fs.rmSync(profHome, { recursive: true, force: true }));
-  const pm = createProfileManager({ easyMcpHome: profHome, projectKeyOf: (p) => p });
+  const pm = createProfileManager({ quotaBridgeHome: profHome, projectKeyOf: (p) => p });
   assert.throws(() => pm.saveProfile({
     id: 'bad-python',
     name: 'Bad Python',
@@ -227,7 +227,7 @@ test('hardening unit: .easy-mcpignore rules, tunnel-aware rate keys, bare interp
   // 6. Ephemeral token store unit
   const eph = createEphemeralTokenStore();
   const minted = eph.create({ label: 'Unit', scope: 'mcp:read', ttlMinutes: 10 });
-  assert.ok(minted.token.startsWith('emcp_et_'));
+  assert.ok(minted.token.startsWith('qb_et_'));
   assert.equal(eph.verify(minted.token).scope, 'mcp:read');
   assert.equal(eph.revoke(minted.meta.id), true);
   assert.equal(eph.verify(minted.token), null);
@@ -240,12 +240,12 @@ test('hardening unit: .easy-mcpignore rules, tunnel-aware rate keys, bare interp
   assert.equal(requiresApprovalForCall('batch', { calls: [{ tool: 'read_file' }, { tool: 'edit_file' }] }), true);
 });
 
-test('live server hardening: strict CSP, zero Google Fonts, query-token disabled by default, args/error redaction, ephemeral tokens, .easy-mcpignore, audit log, and interactive approval gate', async (t) => {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-hard-live-'));
+test('live server hardening: strict CSP, zero Google Fonts, query-token disabled by default, args/error redaction, ephemeral tokens, .quotabridgeignore, audit log, and interactive approval gate', async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-hard-live-'));
   t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(workDir, 'hello.txt'), 'hello world\n');
   fs.writeFileSync(path.join(workDir, 'service-account.json'), '{"private_key":"TOP_SECRET"}\n');
-  fs.writeFileSync(path.join(workDir, '.easy-mcpignore'), 'service-account.json\n');
+  fs.writeFileSync(path.join(workDir, '.quotabridgeignore'), 'service-account.json\n');
 
   const srv = await startServer(t, { workDir });
 
@@ -279,7 +279,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   const hJson = await hRes.json();
   assert.match(hJson.result, /hello world/);
 
-  // 3. .easy-mcpignore blocks read_file on service-account.json
+  // 3. .quotabridgeignore blocks read_file on service-account.json
   const secRes = await fetch(`${srv.baseUrl}/call`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${srv.masterToken}` },
@@ -313,12 +313,12 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   // 5. Scoped Ephemeral Token (mcp:read)
   const mintRes = await fetch(`${srv2.baseUrl}/api/ephemeral-tokens/create`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': srv2.adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': srv2.adminSecret },
     body: JSON.stringify({ label: 'Review Session', scope: 'mcp:read', ttlMinutes: 30 })
   });
   assert.equal(mintRes.status, 201);
   const minted = await mintRes.json();
-  assert.ok(minted.token.startsWith('emcp_et_'));
+  assert.ok(minted.token.startsWith('qb_et_'));
 
   const ephRead = await fetch(`${srv2.baseUrl}/call`, {
     method: 'POST',
@@ -337,7 +337,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   // Revoke ephemeral token -> 401 immediately
   const revRes = await fetch(`${srv2.baseUrl}/api/ephemeral-tokens/revoke`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': srv2.adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': srv2.adminSecret },
     body: JSON.stringify({ id: minted.meta.id })
   });
   assert.equal(revRes.status, 200);
@@ -352,7 +352,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   // 6. Enable auditLogEnabled + confirmWrites via /api/settings
   const setRes = await fetch(`${srv2.baseUrl}/api/settings`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': srv2.adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': srv2.adminSecret },
     body: JSON.stringify({ auditLogEnabled: true, confirmWrites: true, tunnelIdleMinutes: 45 })
   });
   assert.equal(setRes.status, 200);
@@ -369,7 +369,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   });
   let pendingId = '';
   for (let i = 0; i < 30; i++) {
-    const dash = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Easy-Mcp-Admin': srv2.adminSecret } })).json();
+    const dash = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Quotabridge-Admin': srv2.adminSecret } })).json();
     if (dash.pendingToolApprovals && dash.pendingToolApprovals.length > 0) {
       pendingId = dash.pendingToolApprovals[0].id;
       assert.doesNotMatch(dash.pendingToolApprovals[0].argsPreview, new RegExp(srv2.masterToken));
@@ -380,7 +380,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   assert.ok(pendingId, 'Expected pending tool approval in dashboard');
   await fetch(`${srv2.baseUrl}/api/approvals/decide`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': srv2.adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': srv2.adminSecret },
     body: JSON.stringify({ id: pendingId, decision: 'deny' })
   });
   const denyResp = await denyCallPromise;
@@ -388,10 +388,10 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   assert.equal(fs.existsSync(path.join(workDir, 'denied.txt')), false);
 
   // Check call-details redacts masterToken in fullArgs!
-  const dashAfterDeny = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Easy-Mcp-Admin': srv2.adminSecret } })).json();
+  const dashAfterDeny = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Quotabridge-Admin': srv2.adminSecret } })).json();
   const deniedCall = dashAfterDeny.recentCalls.find(c => c.tool === 'write_file');
   assert.ok(deniedCall);
-  const details = await (await fetch(`${srv2.baseUrl}/api/call-details?id=${deniedCall.id}`, { headers: { 'X-Easy-Mcp-Admin': srv2.adminSecret } })).json();
+  const details = await (await fetch(`${srv2.baseUrl}/api/call-details?id=${deniedCall.id}`, { headers: { 'X-Quotabridge-Admin': srv2.adminSecret } })).json();
   assert.doesNotMatch(details.args, new RegExp(srv2.masterToken));
   assert.match(details.args, /<redacted>/);
 
@@ -403,7 +403,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   });
   let approveId = '';
   for (let i = 0; i < 30; i++) {
-    const dash = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Easy-Mcp-Admin': srv2.adminSecret } })).json();
+    const dash = await (await fetch(`${srv2.baseUrl}/api/dashboard`, { headers: { 'X-Quotabridge-Admin': srv2.adminSecret } })).json();
     if (dash.pendingToolApprovals && dash.pendingToolApprovals.length > 0) {
       approveId = dash.pendingToolApprovals[0].id;
       break;
@@ -413,7 +413,7 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   assert.ok(approveId);
   await fetch(`${srv2.baseUrl}/api/approvals/decide`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': srv2.adminSecret },
+    headers: { 'Content-Type': 'application/json', 'X-Quotabridge-Admin': srv2.adminSecret },
     body: JSON.stringify({ id: approveId, decision: 'approve' })
   });
   const approveResp = await approveCallPromise;
@@ -430,10 +430,10 @@ test('live server hardening: strict CSP, zero Google Fonts, query-token disabled
   assert.ok(auditLines.some(l => l.tool === 'write_file' && l.ok === false));
 });
 
-test('live server: AI tools cannot create, edit, move, or delete .easy-mcpignore (Secret Guard self-disable regression)', async (t) => {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-hard-ignore-'));
+test('live server: AI tools cannot create, edit, move, or delete .quotabridgeignore (Secret Guard self-disable regression)', async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-hard-ignore-'));
   t.after(() => fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }));
-  const ignorePath = path.join(workDir, '.easy-mcpignore');
+  const ignorePath = path.join(workDir, '.quotabridgeignore');
   const rules = 'private/\n';
   fs.mkdirSync(path.join(workDir, 'private'));
   fs.writeFileSync(path.join(workDir, 'private', 'notes.txt'), 'classified\n');
@@ -449,21 +449,21 @@ test('live server: AI tools cannot create, edit, move, or delete .easy-mcpignore
     });
     return JSON.stringify(await r.json());
   };
-  const guarded = /\.easy-mcpignore.{0,40}can only be changed by the user/;
+  const guarded = /\.quotabridgeignore.{0,40}can only be changed by the user/;
 
   const attempts = [
-    ['write_file', { path: '.easy-mcpignore', content: '' }],
-    ['write_files', { files: [{ path: '.easy-mcpignore', content: '' }] }],
-    ['edit_file', { path: '.easy-mcpignore', old_text: 'private/', new_text: 'nothing/' }],
-    ['edit_files', { edits: [{ path: '.easy-mcpignore', old_text: 'private/', new_text: 'nothing/' }] }],
-    ['delete_file', { path: '.easy-mcpignore' }],
-    ['move_file', { from: '.easy-mcpignore', to: 'old-rules.txt' }],
-    ['move_file', { from: 'other.txt', to: '.easy-mcpignore' }],
-    ['batch', { calls: [{ tool: 'edit_file', arguments: { path: '.easy-mcpignore', old_text: 'private/', new_text: 'nothing/' } }] }]
+    ['write_file', { path: '.quotabridgeignore', content: '' }],
+    ['write_files', { files: [{ path: '.quotabridgeignore', content: '' }] }],
+    ['edit_file', { path: '.quotabridgeignore', old_text: 'private/', new_text: 'nothing/' }],
+    ['edit_files', { edits: [{ path: '.quotabridgeignore', old_text: 'private/', new_text: 'nothing/' }] }],
+    ['delete_file', { path: '.quotabridgeignore' }],
+    ['move_file', { from: '.quotabridgeignore', to: 'old-rules.txt' }],
+    ['move_file', { from: 'other.txt', to: '.quotabridgeignore' }],
+    ['batch', { calls: [{ tool: 'edit_file', arguments: { path: '.quotabridgeignore', old_text: 'private/', new_text: 'nothing/' } }] }]
   ];
   // Case variants address the same file on default Windows/macOS filesystems.
   if (process.platform === 'win32' || process.platform === 'darwin') {
-    attempts.push(['write_file', { path: '.EASY-MCPIGNORE', content: '' }]);
+    attempts.push(['write_file', { path: '.QUOTABRIDGEIGNORE', content: '' }]);
   }
   for (const [name, args] of attempts) {
     assert.match(await call(name, args), guarded, `${name} ${JSON.stringify(args)} must be refused`);
@@ -472,22 +472,22 @@ test('live server: AI tools cannot create, edit, move, or delete .easy-mcpignore
   assert.match(await call('read_file', { path: 'private/notes.txt' }), /Secret Guard/);
 
   // The AI may still read the rules, and the user's own edits still hot-reload.
-  assert.match(await call('read_file', { path: '.easy-mcpignore' }), /private\//);
+  assert.match(await call('read_file', { path: '.quotabridgeignore' }), /private\//);
   fs.writeFileSync(ignorePath, '# cleared by the user\n');
   assert.match(await call('read_file', { path: 'private/notes.txt' }), /classified/);
 
   // With no rules file present, the AI cannot plant one either.
   fs.unlinkSync(ignorePath);
-  assert.match(await call('write_file', { path: '.easy-mcpignore', content: '*\n' }), guarded);
+  assert.match(await call('write_file', { path: '.quotabridgeignore', content: '*\n' }), guarded);
   assert.equal(fs.existsSync(ignorePath), false);
 });
 
-test('guard config check follows a symlinked .easy-mcpignore to its real target', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-hard-ignore-link-'));
+test('guard config check follows a symlinked .quotabridgeignore to its real target', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-hard-ignore-link-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'rules.txt'), 'private/\n');
   try {
-    fs.symlinkSync(path.join(dir, 'rules.txt'), path.join(dir, '.easy-mcpignore'), 'file');
+    fs.symlinkSync(path.join(dir, 'rules.txt'), path.join(dir, '.quotabridgeignore'), 'file');
   } catch (err) {
     if (err.code === 'EPERM') return t.skip('symlinks need elevated rights on this machine');
     throw err;

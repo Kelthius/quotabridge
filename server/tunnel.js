@@ -48,7 +48,7 @@ function fetchTextHttpsGitHub(startUrl, timeoutMs = 15000, maxBytes = 2 * 1024 *
       if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
         return reject(new Error('Unexpected host in GitHub release lookup'));
       }
-      const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp' }, timeout: timeoutMs }, (res) => {
+      const req = https.get(url, { headers: { 'User-Agent': 'quotabridge' }, timeout: timeoutMs }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
           return get(new URL(res.headers.location, url).toString(), hops + 1);
@@ -76,7 +76,7 @@ function fetchTextHttpsGitHub(startUrl, timeoutMs = 15000, maxBytes = 2 * 1024 *
 
 function fetchJsonHttps(url, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp', Accept: 'application/vnd.github+json' }, timeout: timeoutMs }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'quotabridge', Accept: 'application/vnd.github+json' }, timeout: timeoutMs }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode}`));
@@ -115,7 +115,7 @@ function extractCloudflaredSha256(release, assetName) {
 }
 
 function createTunnelManager({
-  easyMcpHome,
+  quotaBridgeHome,
   pidFile,
   port,
   loadConfig,
@@ -134,13 +134,13 @@ function createTunnelManager({
   origConsoleError,
   onStateChanged = () => {}
 }) {
-  let publicUrl = (process.env.EASY_MCP_PUBLIC_URL || '').replace(/\/+$/, '');
-  let tunnelMode = process.env.EASY_MCP_TUNNEL || loadConfig().tunnel || 'cloudflare';
+  let publicUrl = (process.env.QUOTABRIDGE_PUBLIC_URL || '').replace(/\/+$/, '');
+  let tunnelMode = process.env.QUOTABRIDGE_TUNNEL || loadConfig().tunnel || 'cloudflare';
   if (!['cloudflare', 'funnel', 'none'].includes(tunnelMode)) tunnelMode = 'cloudflare';
-  let cloudflareProtocol = process.env.EASY_MCP_CF_PROTOCOL || loadConfig().cloudflareProtocol || 'auto';
+  let cloudflareProtocol = process.env.QUOTABRIDGE_CF_PROTOCOL || loadConfig().cloudflareProtocol || 'auto';
   if (cloudflareProtocol !== 'auto' && cloudflareProtocol !== 'http2') cloudflareProtocol = 'auto';
   if (!publicUrl && tunnelMode === 'funnel') {
-    const cachedHost = String(process.env.EASY_MCP_FUNNEL_HOST || loadConfig().lastFunnelHost || '').trim().replace(/\.$/, '');
+    const cachedHost = String(process.env.QUOTABRIDGE_FUNNEL_HOST || loadConfig().lastFunnelHost || '').trim().replace(/\.$/, '');
     if (cachedHost) publicUrl = 'https://' + cachedHost;
   }
 
@@ -158,7 +158,7 @@ function createTunnelManager({
 
   function writePidFile() {
     try {
-      fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(quotaBridgeHome, { recursive: true, mode: 0o700 });
       const tmp = pidFile + '.tmp.' + process.pid;
       const payload = { serverPid: process.pid, tunnelPid: tunnelProc?.pid || null, port };
       fs.writeFileSync(tmp, JSON.stringify(payload) + '\n', { mode: 0o600 });
@@ -175,7 +175,7 @@ function createTunnelManager({
   }
 
   function cloudflaredPath() {
-    return path.join(easyMcpHome, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+    return path.join(quotaBridgeHome, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
   }
 
   function findSystemCloudflared() {
@@ -245,8 +245,8 @@ function createTunnelManager({
         'release-assets.githubusercontent.com',
         'github-releases.githubusercontent.com'
       ]);
-      const pinnedVersion = String(process.env.EASY_MCP_CLOUDFLARED_VERSION || '').trim();
-      const pinnedSha256 = String(process.env.EASY_MCP_CLOUDFLARED_SHA256 || '').trim().toLowerCase();
+      const pinnedVersion = String(process.env.QUOTABRIDGE_CLOUDFLARED_VERSION || '').trim();
+      const pinnedSha256 = String(process.env.QUOTABRIDGE_CLOUDFLARED_SHA256 || '').trim().toLowerCase();
       let downloadUrl = '';
       let expectedSha = '';
       if (pinnedVersion && pinnedSha256 && /^[A-Za-z0-9._-]+$/.test(pinnedVersion) && /^[0-9a-f]{64}$/.test(pinnedSha256)) {
@@ -293,7 +293,7 @@ function createTunnelManager({
           if (!ALLOWED_DOWNLOAD_HOSTS.has(targetHost)) {
             return done(new Error(`cloudflared download: untrusted redirect host "${targetHost}" blocked`));
           }
-          const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp' }, timeout: 60000 }, (res) => {
+          const req = https.get(url, { headers: { 'User-Agent': 'quotabridge' }, timeout: 60000 }, (res) => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
               res.resume();
               return get(new URL(res.headers.location, url).toString(), hops + 1);
@@ -407,7 +407,7 @@ function createTunnelManager({
         dnsName = JSON.parse(stdout || '{}').Self?.DNSName?.replace(/\.$/, '') || '';
       } catch {}
       if (gen !== tunnelGen) return;
-      dnsName = dnsName || process.env.EASY_MCP_FUNNEL_HOST || '';
+      dnsName = dnsName || process.env.QUOTABRIDGE_FUNNEL_HOST || '';
       if (!dnsName) {
         const msg = funnelStartErr
           ? `Tailscale Funnel failed: ${funnelStartErr}`

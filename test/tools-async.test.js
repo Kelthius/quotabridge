@@ -12,7 +12,7 @@ const { createSnapshotStore } = require('../server/snapshots');
 const { DEFAULT_DETACH_AFTER_MS, createToolRegistry, sliceCommandOutput, findClosestRegion } = require('../server/tools');
 
 function setupWorkspace(t, { disableShell = true } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-async-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-async-'));
   t.after(() => {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); } catch {}
   });
@@ -224,7 +224,7 @@ test('search_files uses fast backend (rg or git-grep) inside a git repo while en
 
 test('search_files and git support submodules while enforcing Secret Guard, per-file caps, and offset pagination', async (t) => {
   const { dir, registry } = setupWorkspace(t);
-  const subSrc = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-subsrc-'));
+  const subSrc = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-subsrc-'));
   t.after(() => fs.rmSync(subSrc, { recursive: true, force: true }));
 
   const runGitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -693,7 +693,7 @@ test('Phase 1: edit_file and edit_files automatic line-offset resolution, teleme
 
 test('Phase 2: batch meta-tool wave execution, pre-validation, snapshot merging, and shell sequencing', async (t) => {
   const completedCalls = [];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-batch-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-batch-'));
   t.after(() => {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); } catch {}
   });
@@ -1049,7 +1049,9 @@ test('all JS files pass syntax check and tools/snapshots avoid fs.*Sync', () => 
     return out;
   };
   const jsFiles = [
-    'easy-mcp.js',
+    'quotabridge.js',
+    'delegate.js',
+    'serve.js',
     'server.js',
     path.join('dashboard', 'app.js'),
     ...collectJsRel('server')
