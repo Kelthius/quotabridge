@@ -58,7 +58,7 @@ No copying: you chat in the browser, and the AI reads and edits the files itself
 
 1. Start it for one project. Your browser opens the dashboard:
    ```bash
-   node /path/to/quotabridge/quotabridge.js serve /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
+   node /path/to/quotabridge/quotabridge.js serve /path/to/your/project
    ```
 2. Copy the **URL Only · OAuth 2.1** address and add it in the web AI:
    - **Claude:** Connectors → Add → Add custom connector.

@@ -16,7 +16,7 @@ If `[project-folder]` is omitted, QuotaBridge serves the current working directo
 | `--cloudflare` | `QUOTABRIDGE_TUNNEL=cloudflare` | *(default)* | Expose MCP via Cloudflare Quick Tunnel (ephemeral `*.trycloudflare.com` HTTPS URL). |
 | `--funnel` | `QUOTABRIDGE_TUNNEL=funnel` | Off | Expose MCP via Tailscale Funnel (persistent `*.ts.net` HTTPS URL). |
 | `--no-tunnel` | `QUOTABRIDGE_TUNNEL=none` | Off | Local-only mode (`127.0.0.1` only, zero outbound tunnel traffic). |
-| `--tunnel-idle-minutes <n>` | `QUOTABRIDGE_TUNNEL_IDLE_MINUTES` | `0` (off) | Auto-stop Cloudflare/Tailscale tunnel after `n` minutes (`1–1440`) of MCP inactivity while keeping the local dashboard alive. |
+| `--tunnel-idle-minutes <n>` | `QUOTABRIDGE_TUNNEL_IDLE_MINUTES` | `60` | Auto-stop Cloudflare/Tailscale tunnel after `n` minutes (`1–1440`, `0` = never) of MCP inactivity while keeping the local dashboard alive. |
 | `--no-open` | — | Off | Do not auto-open the dashboard in your default browser on launch. |
 
 ---
@@ -29,7 +29,7 @@ If `[project-folder]` is omitted, QuotaBridge serves the current working directo
 | `--enable-shell` | `QUOTABRIDGE_ENABLE_SHELL=1` | Off | Enable arbitrary `execute_command` shell execution (OFF by default). |
 | `--allow-secrets` | `QUOTABRIDGE_PROTECT_SECRETS=0` | Off (Secret Guard ON) | Disable Secret Guard and `.quotabridgeignore` blocking. |
 | `--dangerously-skip-jail` | `QUOTABRIDGE_SKIP_JAIL=1` | Off (Jail ON) | Disable Folder Jail so tools can access outside the project root. |
-| `--confirm-writes` | `QUOTABRIDGE_CONFIRM_WRITES=1` | Off | Pause writes, edits, deletes, moves, shell commands, CLI executions, and `fetch_url` calls until manually approved in the local dashboard. |
+| `--confirm-writes` | `QUOTABRIDGE_CONFIRM_WRITES=1` | **On** (turn off with `--no-confirm-writes`, `QUOTABRIDGE_CONFIRM_WRITES=0`, or in the dashboard) | Pause writes, edits, deletes, moves, shell commands, CLI executions, and `fetch_url` calls until manually approved in the local dashboard. |
 | `--audit-log` | `QUOTABRIDGE_AUDIT_LOG=1` | Off | Write redacted JSONL tool-call audit records to `~/.quotabridge/audit.jsonl` (rotated at 5 MB, `0600` / Windows SID ACL). |
 | `--allow-query-token` | `QUOTABRIDGE_ALLOW_QUERY_TOKEN=1` | Off | Opt-in legacy `?token=<token>` query string authentication (disabled by default to prevent URL log leakage). |
 | `--token <token>` | `QUOTABRIDGE_TOKEN` | Saved key | Override the runtime master token (12–256 URL-safe chars) without modifying `~/.quotabridge/keys.json`. |
@@ -56,7 +56,7 @@ If `[project-folder]` is omitted, QuotaBridge serves the current working directo
 node quotabridge.js serve ./my-repo --no-tunnel --read-only
 
 # Hardened remote session with 60-minute tunnel auto-stop, interactive write approval, and audit logging
-node quotabridge.js serve ./my-repo --tunnel-idle-minutes 60 --confirm-writes --audit-log
+node quotabridge.js serve ./my-repo --audit-log
 
 # Pin cloudflared download to a specific verified release
 QUOTABRIDGE_CLOUDFLARED_VERSION=2025.4.0 \

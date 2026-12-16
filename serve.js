@@ -316,8 +316,13 @@ async function main() {
   if (args.includes('--allow-secrets')) serverArgs.push('--allow-secrets');
   if (args.includes('--allow-query-token')) serverArgs.push('--allow-query-token');
   if (args.includes('--audit-log')) serverArgs.push('--audit-log');
-  if (args.includes('--confirm-writes')) serverArgs.push('--confirm-writes');
-  const idleMin = argValue('--tunnel-idle-minutes', '');
+  // Safe unless the user said otherwise, here or earlier in the dashboard.
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(path.join(quotaBridgeHome, 'config.json'), 'utf8')) || {}; } catch {}
+  const ask = args.includes('--confirm-writes') || (process.env.QUOTABRIDGE_CONFIRM_WRITES !== '0' && saved.confirmWrites !== false);
+  if (args.includes('--no-confirm-writes')) serverArgs.push('--no-confirm-writes');
+  else if (ask) serverArgs.push('--confirm-writes');
+  const idleMin = argValue('--tunnel-idle-minutes', process.env.QUOTABRIDGE_TUNNEL_IDLE_MINUTES ?? String(saved.tunnelIdleMinutes ?? 60));
   if (idleMin) serverArgs.push('--tunnel-idle-minutes', idleMin);
   if (SKIP_JAIL) serverArgs.push('--dangerously-skip-jail');
   // A full restart from the dashboard re-launches this exact command detached,

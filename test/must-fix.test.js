@@ -308,3 +308,31 @@ test('dashboard: tool and sign-in approvals both raise the tab title', () => {
   assert.match(both.title, /^\(2\)/);
   assert.deepEqual(both.ids, ['r', 'apr_1']);
 });
+
+test('serve asks before changes and closes an idle address, unless told otherwise', async (t) => {
+  const start = async (...extra) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-serve-'));
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    const env = { ...process.env, QUOTABRIDGE_HOME: path.join(root, 'home') };
+    delete env.QUOTABRIDGE_CONFIRM_WRITES;
+    delete env.QUOTABRIDGE_TUNNEL_IDLE_MINUTES;
+    const child = spawn(process.execPath, [path.join(__dirname, '..', 'quotabridge.js'), 'serve', root, '--no-tunnel', '--no-open', '--port', String(port), ...extra], { env, cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'inherit'] });
+    t.after(async () => {
+      const gone = new Promise(resolve => child.once('exit', resolve));
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+      else child.kill('SIGTERM');
+      await gone;
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+    });
+    let out = '';
+    const base = await new Promise((resolve, reject) => {
+      child.stdout.on('data', (d) => { out += d; const m = /server on (http:\/\/127\.0\.0\.1:\d+)/.exec(out); if (m) resolve(m[1]); });
+      child.once('exit', () => reject(new Error(out)));
+    });
+    const secret = /admin[^'"]*['"]?[^'"]*['"]([0-9a-f]{32,})['"]/i.exec(await (await fetch(`${base}/`)).text())[1];
+    const d = await (await fetch(`${base}/api/dashboard`, { headers: { 'X-Quotabridge-Admin': secret } })).json();
+    return [d.confirmWrites, d.tunnelIdleMinutes];
+  };
+  assert.deepEqual(await start(), [true, 60]);
+  assert.deepEqual(await start('--no-confirm-writes', '--tunnel-idle-minutes', '0'), [false, 0]);
+});

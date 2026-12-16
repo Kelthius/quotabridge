@@ -3,7 +3,7 @@
 const VALUE_OPTIONS = ['--port', '--token', '--tunnel-idle-minutes'];
 const SWITCHES = [
   '--cloudflare', '--funnel', '--no-tunnel', '--no-open', '--read-only', '--enable-shell', '--disable-shell',
-  '--allow-secrets', '--dangerously-skip-jail', '--confirm-writes', '--audit-log', '--allow-query-token',
+  '--allow-secrets', '--dangerously-skip-jail', '--confirm-writes', '--no-confirm-writes', '--audit-log', '--allow-query-token',
   '--rotate-token', '--check-updates'
 ];
 
@@ -14,12 +14,13 @@ Connection:
   --cloudflare                Public address through Cloudflare (default)
   --funnel                    Public address through Tailscale Funnel
   --no-tunnel                 This computer only, no public address
-  --tunnel-idle-minutes <n>   Close the public address after n idle minutes
+  --tunnel-idle-minutes <n>   Close the public address after n idle minutes (default 60, 0 = never)
   --no-open                   Do not open the dashboard in a browser
 
 Protection:
   --read-only                 Turn off every tool that changes files or runs commands
-  --confirm-writes            Ask in the dashboard before each change
+  --confirm-writes            Ask in the dashboard before each change (default)
+  --no-confirm-writes         Let the AI change files without asking
   --audit-log                 Record tool calls in ~/.quotabridge/audit.jsonl
   --rotate-token              Create a new master token and sign out all clients
 

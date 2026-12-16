@@ -79,6 +79,7 @@ Google offers some Gemini models for free through an API key. QuotaBridge uses t
 - `setup` asks Google whether the key is free, tells you if it would cost money, and turns it on only after your yes. A different key has to be checked again. If you add billing to that project later, the same key starts to cost money.
 - To turn AI Studio off, delete `~/.quotabridge/settings.json`.
 - On the free tier, Google [may use what you send to improve its products, and people may read it](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, the stricter rules for paid use apply. Do not use it for confidential projects.
+- Google's terms ask for users of 18 or older and ["professional or business purposes, not for consumer use"](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, apps made available to others may only use the paid service. Google does not say whether a private free key in OpenCode counts as that, so decide for yourself.
 - The free models are sometimes overloaded. QuotaBridge then moves on to the next plan.
 
 #### Google AI Ultra extra
@@ -212,7 +213,7 @@ Use this when a person has a web plan but none of the command-line apps.
 
 1. Start the server for one project:
    ```bash
-   node quotabridge.js serve /path/to/your/project --confirm-writes --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project
    ```
 2. In the dashboard, copy the **URL Only · OAuth 2.1** address.
 3. Add it in the web app:

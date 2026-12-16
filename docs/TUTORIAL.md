@@ -131,7 +131,7 @@ QuotaBridge supports three credential styles. Pick per client:
 
 1. Start the server with a tunnel (OAuth redirects must reach you over HTTPS):
    ```bash
-   node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project
    ```
 2. In the dashboard connection panel, copy the **URL Only · OAuth 2.1** link (`https://<your-tunnel-host>/mcp` — no token in the URL).
 3. In your AI client's custom MCP connector settings, paste that URL and connect. Not every plan has this setting; see [which plans allow it](DELEGATION.md#1-check-that-the-plan-allows-it).
@@ -198,12 +198,12 @@ For local clients you can also start with `--no-tunnel` and reuse Step 1's dashb
 
 ---
 
-## Step 4: Enabling the Interactive Approval Gate (`--confirm-writes`)
+## Step 4: Approving Changes in the Dashboard
 
-With the gate on, sensitive calls pause until a human approves them in the local dashboard — the direct defense against prompt-injection turning into a silent write.
+The approval gate is on by default: sensitive calls pause until a human approves them in the local dashboard — the direct defense against prompt-injection turning into a silent write.
 
 ```bash
-node quotabridge.js serve /path/to/your/project --confirm-writes
+node quotabridge.js serve /path/to/your/project
 ```
 
 (or tick **"Confirm writes, shell & web fetch in dashboard"** in the Security drawer.)
@@ -257,15 +257,15 @@ Presets are fixed argv arrays executed with `shell: false` — no shell operator
 
 ---
 
-## Step 6: Production Hygiene (`--tunnel-idle-minutes 60 --audit-log`)
+## Step 6: Idle Shutdown and Audit Log
 
 For a tunneled session that stays open for a long time:
 
 ```bash
-node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes --audit-log
+node quotabridge.js serve /path/to/your/project --audit-log
 ```
 
-- **`--tunnel-idle-minutes 60`** — after 60 minutes without MCP activity, the public tunnel auto-closes while the local dashboard stays alive. No more forgotten overnight tunnels.
+- **Idle shutdown (on by default)** — after 60 minutes without MCP activity, the public tunnel auto-closes while the local dashboard stays alive. No more forgotten overnight tunnels.
 - **`--audit-log`** — every tool call appends a redacted JSONL record (`ts`, `callId`, `tool`, `ok`, `ms`, `authKind`, `scope`, `clientId`, redacted `summary`/`error`) to:
 
   ```
@@ -280,7 +280,7 @@ Inspect it with:
 tail -n 20 ~/.quotabridge/audit.jsonl
 ```
 
-> With `--confirm-writes`, changes are denied after 50 seconds when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
+> Changes are denied after 50 seconds when nobody is there to approve them. Reading continues, so combine it with Step 2 (`.quotabridgeignore`). To let the AI make changes while you are away, you must turn the approval gate off and rely on Undo and Git.
 
 ---
 
@@ -312,7 +312,7 @@ For a stable `*.ts.net` HTTPS URL instead of an ephemeral Cloudflare one:
 2. Enable Funnel for the node (in your tailnet admin, or `tailscale funnel` permissions).
 3. Start QuotaBridge in funnel mode:
    ```bash
-   node quotabridge.js serve /path/to/your/project --funnel --tunnel-idle-minutes 60
+   node quotabridge.js serve /path/to/your/project --funnel
    ```
 4. Copy the `https://<machine>.<tailnet>.ts.net/mcp` URL into your AI client.
 

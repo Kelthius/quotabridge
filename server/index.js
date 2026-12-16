@@ -371,7 +371,7 @@ let SKIP_JAIL = args.includes('--dangerously-skip-jail') || process.env.QUOTABRI
 let PROTECT_SECRETS = !args.includes('--allow-secrets') && process.env.QUOTABRIDGE_PROTECT_SECRETS !== '0';
 let ALLOW_QUERY_TOKEN = args.includes('--allow-query-token') || process.env.QUOTABRIDGE_ALLOW_QUERY_TOKEN === '1';
 let AUDIT_LOG_ENABLED = args.includes('--audit-log') || process.env.QUOTABRIDGE_AUDIT_LOG === '1' || loadConfig().auditLogEnabled === true;
-let CONFIRM_WRITES = args.includes('--confirm-writes') || process.env.QUOTABRIDGE_CONFIRM_WRITES === '1' || loadConfig().confirmWrites === true;
+let CONFIRM_WRITES = !args.includes('--no-confirm-writes') && (args.includes('--confirm-writes') || process.env.QUOTABRIDGE_CONFIRM_WRITES === '1' || loadConfig().confirmWrites === true);
 const rawTunnelIdleMin = argValue('--tunnel-idle-minutes', process.env.QUOTABRIDGE_TUNNEL_IDLE_MINUTES ?? loadConfig().tunnelIdleMinutes ?? '0');
 let TUNNEL_IDLE_MINUTES = Math.max(0, Math.min(1440, Number.isFinite(Number(rawTunnelIdleMin)) ? Math.floor(Number(rawTunnelIdleMin)) : 0));
 let lastMcpActivityAt = Date.now();
@@ -1157,7 +1157,7 @@ function scheduleFullRestart() {
         ...(SKIP_JAIL ? ['--dangerously-skip-jail'] : []),
         ...(ALLOW_QUERY_TOKEN ? ['--allow-query-token'] : []),
         ...(AUDIT_LOG_ENABLED ? ['--audit-log'] : []),
-        ...(CONFIRM_WRITES ? ['--confirm-writes'] : []),
+        CONFIRM_WRITES ? '--confirm-writes' : '--no-confirm-writes',
         ...(TUNNEL_IDLE_MINUTES > 0 ? ['--tunnel-idle-minutes', String(TUNNEL_IDLE_MINUTES)] : []),
         ...(tMode === 'none' ? ['--no-tunnel'] : [])
       ]

@@ -11,11 +11,11 @@ QuotaBridge connects a remote or local AI assistant to **one local project direc
 | Actor / Surface | Trust Level | Access Boundary |
 |---|---|---|
 | **Local Human Operator (`127.0.0.1`)** | Trusted | Full control via loopback-only dashboard + per-process `X-Quotabridge-Admin` secret |
-| **Authenticated AI Client (OAuth 2.1 / Ephemeral Token / Master Token)** | Semi-trusted (susceptible to prompt injection) | Restricted by Folder Jail, Secret Guard + `.quotabridgeignore`, OAuth/Ephemeral Scopes, Active Profile, optional Interactive Approval Gate (`--confirm-writes`), and Shell OFF by default |
+| **Authenticated AI Client (OAuth 2.1 / Ephemeral Token / Master Token)** | Semi-trusted (susceptible to prompt injection) | Restricted by Folder Jail, Secret Guard + `.quotabridgeignore`, OAuth/Ephemeral Scopes, Active Profile, Interactive Approval Gate (on by default), and Shell OFF by default |
 | **Untrusted Project Files / Web Content** | Untrusted | Cannot modify `~/.quotabridge/` presets/profiles; `rg`/`git` binaries resolved excluding project/CWD; `git` runs with `core.fsmonitor=false` and `diff.external=` |
 | **Public Internet (via Tunnel URL)** | Untrusted | Blocked from all admin routes (`/`, `/api/*`); rate-limited per-IP and globally on auth failures; cannot DoS already-authenticated sessions |
 
-> **Critical Prompt-Injection Note:** Any MCP server faithfully executes valid tool calls sent by a connected AI model. If the AI reads malicious instructions inside a repository file or web page, it may attempt harmful writes or commands. **Keep Arbitrary Shell OFF**, use **Read-Only / `mcp:read` ephemeral tokens** when auditing untrusted code, and enable **`--confirm-writes`** when letting an AI mutate files.
+> **Critical Prompt-Injection Note:** Any MCP server faithfully executes valid tool calls sent by a connected AI model. If the AI reads malicious instructions inside a repository file or web page, it may attempt harmful writes or commands. **Keep Arbitrary Shell OFF**, use **Read-Only / `mcp:read` ephemeral tokens** when auditing untrusted code, and keep the approval gate on when letting an AI mutate files.
 
 ---
 
@@ -73,7 +73,7 @@ QuotaBridge connects a remote or local AI assistant to **one local project direc
 
 ## 5. Interactive Per-Call Approval Gate (`--confirm-writes`)
 
-When enabled via CLI (`--confirm-writes`), environment (`QUOTABRIDGE_CONFIRM_WRITES=1`), or the dashboard Security drawer:
+On by default with `quotabridge.js serve`. Turn it off with `--no-confirm-writes`, `QUOTABRIDGE_CONFIRM_WRITES=0`, or in the dashboard Security drawer. While it is on:
 
 - Read-only tools (`read_file`, `search_files`, `git`, `list_directory`, etc.) continue uninterrupted.
 - Sensitive operations (`write_file`, `write_files`, `edit_file`, `edit_files`, `delete_file`, `move_file`, `create_directory`, `execute_command`, `background_job`, `run_preset`, `set_project`, `execute`, `fetch_url`, and `batch` calls containing any of these) pause up to 120 seconds and present an **Approve Once / Deny** modal in the local dashboard. The modal shows the complete arguments (secrets redacted, invisible characters made visible), and Approve is disabled until they have loaded.

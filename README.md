@@ -107,8 +107,8 @@ Something not working? `node quotabridge.js setup --check` shows what is ready a
 </p>
 
 - **Antigravity** has two groups of models with their own weekly and 5-hour limits. Tasks from your chat go to the other group first.
-- **Gemini web** has [its own limits](https://support.google.com/gemini/answer/16275805): 4 times the normal ones on Pro, and 5 or 20 times those of Pro on Ultra. You paste the task there and copy the answer; the panel does the rest. Images, PDFs, and Office files work too. [Why it is not fully automatic](docs/START.md#can-gemini-web-be-fully-automatic)
-- **Google AI Studio** is free for anyone, with a daily limit. It is sometimes overloaded and not for confidential code.
+- **Gemini web** has [its own limits](https://support.google.com/gemini/answer/16275805): 4 times the normal ones on Pro, and 5 or 20 times those of Pro on Ultra. You paste the task there and copy the answer; the panel does the rest. You can drag in images, PDFs, and Office files too. [Why it is not fully automatic](docs/START.md#can-gemini-web-be-fully-automatic)
+- **Google AI Studio** is free with your own key, up to a daily limit. Google offers it [to adults for professional use](https://aistudio.google.com/docs/terms), not as a consumer service. It is sometimes overloaded and not for confidential code.
 - **AI Ultra members** get an [extra monthly allowance](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) for Gemini 4 in OpenCode, a trial until 9 January 2027. [What to know before turning it on](docs/DELEGATION.md#google-ai-ultra-extra)
 - **Family members** [share one Antigravity limit](https://support.google.com/googleone/answer/9004015). The Claude models need a paid plan, not a free trial.
 
@@ -119,7 +119,21 @@ Something not working? `node quotabridge.js setup --check` shows what is ready a
 3. For one big question about many files, choose **Gemini web** as the plan in the QuotaBridge panel. It copies the task and the files for you, and picks up the answer.
 4. Keep Antigravity's strong models for writing code and for checking.
 
-Small tasks are not worth handing over: explaining them costs more than doing them.
+### What does it really save?
+
+We gave the same three tasks to one AI, done by itself and handed over with a chat command. Both ways gave correct answers.
+
+| Task | Use of the main plan when handed over | Time |
+|---|---|---|
+| Find one setting | 14% **more** | 18 s instead of 5 s |
+| Explain an error in a long log | 11% less | 40 s instead of 8 s |
+| List all 36 settings in the code | 25% less | 105 s instead of 19 s |
+
+- **From a chat, only big reading tasks pay off.** The chat itself costs quota too.
+- **From the panel, your main plan spends nothing,** unless the task goes to that same plan. Choose another plan or Gemini web there for the largest saving.
+- **If you have only Antigravity and no other plan,** what you gain is its second group of models, Gemini web, and the overview.
+
+*One small test on 16 December 2026 with Claude Sonnet 5.5 as the main AI and OpenCode Go as the helper, compared by API price. These are the numbers of the second round; the first looked better for QuotaBridge, but included one-time start-up costs. Yours will differ.*
 
 <details>
 <summary><strong>Included in your Google plan but not connected here</strong></summary>
@@ -188,8 +202,8 @@ This is a separate, optional part: it lets Gemini, Claude, or ChatGPT in the bro
 # Look around first, on this computer only
 node quotabridge.js serve /path/to/your/project --no-tunnel
 
-# For a web AI: public HTTPS address, approval before every change, closes after 60 idle minutes
-node quotabridge.js serve /path/to/your/project --tunnel-idle-minutes 60 --confirm-writes --audit-log
+# For a web AI: opens a public address, asks you before every change, closes after 60 idle minutes
+node quotabridge.js serve /path/to/your/project
 ```
 
 **Check first:** web apps limit custom MCP servers by plan, country, or account type: see [which plans allow it](docs/DELEGATION.md#1-check-that-the-plan-allows-it).
@@ -248,7 +262,7 @@ See [docs/TUTORIAL.md](docs/TUTORIAL.md) Step 3 for concrete per-client setup, i
 
 **Delegated tasks** are read-only unless you add `--write`, and never skip permission checks. They run inside the other app, under that app's rules: the protections below do not apply to them, and the files they read go to that app's provider. See [what protects you](docs/DELEGATION.md#what-protects-you).
 
-**A connected web AI** can only reach one project folder. By default it cannot open `.env` files or private keys, and it cannot run shell commands. It **can** change files unless you start with `--read-only`; add `--confirm-writes` to approve each change first.
+**A connected web AI** can only reach one project folder. By default it cannot open `.env` files or private keys, and it cannot run shell commands. It asks you in the dashboard before each change, and `--read-only` turns changes off.
 
 <details>
 <summary><strong>All default protections for a connected web AI</strong></summary>
@@ -286,7 +300,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 
 **Connecting a web AI:** `quotabridge.js serve` only makes these connections. Programs you let the AI run can make their own.
 
-1. **Tunnel transport (only when tunnel is enabled):** `cloudflared` (Cloudflare Quick Tunnel) or `tailscale funnel` forwards public HTTPS requests to `127.0.0.1:<port>`. Use `--no-tunnel` for 100% offline local operation.
+1. **Tunnel transport (only when tunnel is enabled):** `cloudflared` (Cloudflare Quick Tunnel) or `tailscale funnel` forwards public HTTPS requests to `127.0.0.1:<port>`. With `--no-tunnel` there is no public address, but the AI can still open web pages with `fetch_url`, after your approval.
 2. **One-time `cloudflared` download (only if Cloudflare mode is selected and `cloudflared` is not installed):** Downloads from `github.com` / `*.githubusercontent.com` with mandatory SHA-256 verification and tar-slip checks. Supports explicit version/hash pinning via `QUOTABRIDGE_CLOUDFLARED_VERSION` + `QUOTABRIDGE_CLOUDFLARED_SHA256`.
 3. **AI-directed `fetch_url` tool (only when invoked by a connected AI):** Strictly `https://` only, embedded credentials rejected, DNS-pinned against private/loopback/link-local/CGNAT IPv4 & IPv6 ranges. Can be disabled in the dashboard or gated behind `--confirm-writes`.
 4. **Opt-in update check (OFF by default):** Only hits `api.github.com` if you pass `--check-updates` or set `QUOTABRIDGE_CHECK_UPDATES=1`.

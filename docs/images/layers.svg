@@ -4,8 +4,8 @@
   <style>
     .dot { fill: none; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 0 300; opacity: 0; }
     @media (prefers-reduced-motion: no-preference) {
-      .dot { animation: go 2.4s linear infinite; }
-      .long { animation-duration: 4.8s; }
+      .dot { animation: go 1s linear infinite; }
+      .long { animation-duration: 2s; }
       @keyframes go { 0% { opacity: 1; stroke-dashoffset: 0; } 92% { opacity: 1; stroke-dashoffset: -100; } 93%, 100% { opacity: 0; stroke-dashoffset: -100; } }
     }
   </style>
@@ -32,8 +32,8 @@
     <rect x="972" y="166" width="186" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="986" y="201" font-size="19" font-weight="600" fill="#f5f0eb">Evidence</text><text x="986" y="227" font-size="16" fill="#b5a89c">path and line</text>
     <rect x="972" y="262" width="186" height="84" rx="10" fill="#1b1815" stroke="#3a322a"/><text x="986" y="297" font-size="19" font-weight="600" fill="#f5f0eb">Your edits</text><text x="986" y="323" font-size="16" fill="#b5a89c">only if you allow</text>
     <path d="M280 208 L330 208" fill="none" stroke="#f59e0b" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0s" pathLength="100" d="M280 208 L330 208" stroke="#f59e0b"/>
-    <path d="M580 208 L630 208" fill="none" stroke="#f59e0b" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.8s" pathLength="100" d="M580 208 L630 208" stroke="#f59e0b"/>
-    <path d="M910 208 L960 208" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M910 208 L960 208" stroke="#4ade80"/>
+    <path d="M580 208 L630 208" fill="none" stroke="#f59e0b" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.33s" pathLength="100" d="M580 208 L630 208" stroke="#f59e0b"/>
+    <path d="M910 208 L960 208" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.67s" pathLength="100" d="M910 208 L960 208" stroke="#4ade80"/>
     <path d="M1065 360 C1065 420 1065 412 1000 412 L220 412 C155 412 155 420 155 360" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot long" style="animation-delay:0s" pathLength="100" d="M1065 360 C1065 420 1065 412 1000 412 L220 412 C155 412 155 420 155 360" stroke="#4ade80"/>
     <text x="610" y="402" font-size="16" fill="#b5a89c" text-anchor="middle">the answer returns to where you work</text>
     <path d="M30 446 H1170" stroke="#3a322a" stroke-width="1.5"/>
@@ -42,11 +42,11 @@
     <rect x="330" y="502" width="250" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="350" y="540" font-size="19" font-weight="600" fill="#f5f0eb">Secure address</text><text x="350" y="567" font-size="16" fill="#b5a89c">Cloudflare or Tailscale</text>
     <rect x="630" y="502" width="280" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="650" y="540" font-size="19" font-weight="600" fill="#f5f0eb">QuotaBridge server</text><text x="650" y="567" font-size="16" fill="#b5a89c">you approve with a code</text>
     <rect x="960" y="502" width="210" height="90" rx="12" fill="#1b1815" stroke="#7dd3fc" stroke-opacity=".45" stroke-width="1.5"/><text x="980" y="540" font-size="19" font-weight="600" fill="#f5f0eb">One folder</text><text x="980" y="567" font-size="16" fill="#b5a89c">nothing outside it</text>
-    <path d="M280 537 L330 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.0s" pathLength="100" d="M280 537 L330 537" stroke="#7dd3fc"/>
-    <path d="M330 559 L280 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:2.0s" pathLength="100" d="M330 559 L280 559" stroke="#4ade80"/>
-    <path d="M580 537 L630 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.8s" pathLength="100" d="M580 537 L630 537" stroke="#7dd3fc"/>
-    <path d="M630 559 L580 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M630 559 L580 559" stroke="#4ade80"/>
-    <path d="M910 537 L960 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.6s" pathLength="100" d="M910 537 L960 537" stroke="#7dd3fc"/>
-    <path d="M960 559 L910 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:1.2s" pathLength="100" d="M960 559 L910 559" stroke="#4ade80"/>
+    <path d="M280 537 L330 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0s" pathLength="100" d="M280 537 L330 537" stroke="#7dd3fc"/>
+    <path d="M330 559 L280 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.83s" pathLength="100" d="M330 559 L280 559" stroke="#4ade80"/>
+    <path d="M580 537 L630 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.33s" pathLength="100" d="M580 537 L630 537" stroke="#7dd3fc"/>
+    <path d="M630 559 L580 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.67s" pathLength="100" d="M630 559 L580 559" stroke="#4ade80"/>
+    <path d="M910 537 L960 537" fill="none" stroke="#7dd3fc" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.67s" pathLength="100" d="M910 537 L960 537" stroke="#7dd3fc"/>
+    <path d="M960 559 L910 559" fill="none" stroke="#4ade80" stroke-opacity=".4" stroke-width="3"/><path class="dot " style="animation-delay:0.5s" pathLength="100" d="M960 559 L910 559" stroke="#4ade80"/>
   </g>
 </svg>

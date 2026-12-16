@@ -102,3 +102,6 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - Fixed after a review: Git settings and hooks of a project could run commands during a task, planted links in `.delegate` could lead to other files, another user of the same computer could open the browser panel, and a chat could name a project that was not open.
 14. **After Comparing Again with Easy MCP and FxckMcp:**
    - An approval in the dashboard expires after 50 seconds instead of 2 minutes, before a web AI gives up. `read_file` can read the end of a file. `AGENTS.md` lets a local AI do the setup.
+15. **After an Independent Review:**
+   - `serve` now asks before every change and closes an unused public address after 60 minutes without extra options. `--no-confirm-writes` turns the question off.
+   - The check of file references no longer opens credential files.

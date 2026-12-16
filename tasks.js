@@ -190,7 +190,7 @@ function checkReferences(dir, text) {
     let full;
     try { full = fs.realpathSync.native(path.resolve(root, file)); } catch { return null; } // a link may lead outside
     const rel = path.relative(root, full);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    if (rel.startsWith('..') || path.isAbsolute(rel) || isSecretFile(rel)) return null;
     try {
       const st = fs.statSync(full);
       if (!st.isFile() || st.size > MAX_REFERENCED_FILE) return null;
