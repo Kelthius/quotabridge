@@ -11,6 +11,10 @@
 
 It works with **Antigravity (Gemini and Claude models), Codex, and Claude Code**, using each provider's official app and your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
+![Terminal recording: QuotaBridge sends a review of src/cart.js to Codex, which finds two bugs. A second task with --write fixes both, and git diff shows the changes.](docs/images/demo.gif)
+
+*A sample project with two planted bugs, handed to Codex. The output is real; only the waiting (22 and 45 seconds) is shortened.*
+
 > Based on [Easy MCP](https://github.com/doc-shashank/easy-mcp) by Anh Phong. The server, dashboard, and file tools come from that project; delegation and [many security changes](docs/HARDENING_CHANGELOG.md) were added here.
 
 ---
