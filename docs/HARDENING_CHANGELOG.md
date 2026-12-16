@@ -107,3 +107,5 @@ QuotaBridge was renamed from that fork: `easy-mcp.js` is now `quotabridge.js ser
    - The check of file references no longer opens credential files.
 16. **One Click for Normal Edits:**
    - The approval window can allow all normal edits from one AI in the current project, until QuotaBridge stops. Everything riskier still asks.
+17. **First Beta, `1.0.0-beta.1`:**
+   - `--version`, update steps, and a table of what is tested and what is not.

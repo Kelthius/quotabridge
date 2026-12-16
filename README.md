@@ -24,6 +24,8 @@
 
 **You pay for several AI plans, but one runs out while the others sit unused.** QuotaBridge hands a task from the app you work in to another plan and brings back a short answer.
 
+**This is a beta.** [What is tested and what is not](#beta-what-is-tested)
+
 It starts each provider's official app with your own login. It does not raise any limit, share accounts, or copy browser cookies.
 
 <p align="center">
@@ -306,6 +308,27 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 4. **Opt-in update check (OFF by default):** Only hits `api.github.com` if you pass `--check-updates` or set `QUOTABRIDGE_CHECK_UPDATES=1`.
 
 </details>
+
+---
+
+## Beta: What Is Tested
+
+| Part | State |
+|---|---|
+| Handing tasks to Codex and OpenCode | Used many times with real accounts on Windows |
+| Handing tasks to Antigravity's models and Google AI Studio | Worked in a few real runs on Windows. AI Studio was often overloaded |
+| Handing tasks to Claude Code | Automatic tests only |
+| Panel in the browser, copy and paste | Tested on Windows with a sample project |
+| Linux | Automatic tests only |
+| macOS | Not tested yet |
+| Connecting Claude, ChatGPT, or Gemini to your files | Tested with a simulated client and Gemini's sign-in address, not in the real web chats |
+| Google AI Ultra extra allowance | Not tested with a real Ultra plan |
+
+Did something not work, or did it work on an untested part? Please [open an issue](https://github.com/Kelthius/quotabridge/issues).
+
+### Update
+
+In the `quotabridge` folder, run `git pull`, then `node quotabridge.js install antigravity` (or your app), and restart that app. `node quotabridge.js --version` shows your version.
 
 ---
 

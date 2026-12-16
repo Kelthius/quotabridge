@@ -465,7 +465,7 @@ showKind();
   if (window.parent === window) return showProblem('Open this with "node quotabridge.js panel" or in Antigravity.');
   try {
     const host = await request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0' }, appCapabilities: {}
+      protocolVersion: '2026-01-26', appInfo: { name: 'QuotaBridge', version: '1.0.0-beta.1' }, appCapabilities: {}
     });
     applyTheme(host.hostContext);
     post({ method: 'ui/notifications/initialized' });

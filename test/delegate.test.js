@@ -534,3 +534,11 @@ test('install antigravity copies a plugin that works on its own', async (t) => {
   fs.writeFileSync(path.join(plugin, 'plugin.json'), '{"name":"quotabridge"}');
   assert.match(ctx.run(['install', 'antigravity']).stderr, /not ours/);
 });
+
+test('--version, the plugin, and the panel show the same version', () => {
+  const root = path.join(__dirname, '..');
+  const { version } = require('../package.json');
+  assert.equal(execFileSync(process.execPath, [path.join(root, 'quotabridge.js'), '--version'], { encoding: 'utf8' }).trim(), version);
+  assert.equal(require('../antigravity/plugin.json').version, version);
+  assert.ok(fs.readFileSync(path.join(root, 'antigravity', 'panel.html'), 'utf8').includes(`version: '${version}'`));
+});

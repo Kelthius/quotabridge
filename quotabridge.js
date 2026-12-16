@@ -9,6 +9,8 @@
 if (process.argv[2] === 'serve') {
   process.argv.splice(2, 1);
   require('./serve');
+} else if (['--version', '-v', 'version'].includes(process.argv[2])) {
+  console.log(require('./package.json').version);
 } else {
   require('./delegate').start(process.argv.slice(2));
 }
