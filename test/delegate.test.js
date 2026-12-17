@@ -441,6 +441,47 @@ test('the plugin offers its tools and panel, and rejects unknown requests', asyn
   assert.ok((await request('resources/read', { uri: 'ui://quotabridge/../server.js' })).error);
 });
 
+test('auto delegation follows the project, mode and workload and leaves explicit workers alone', async t => {
+  const ctx = setup(t, 'answer("local")');
+  const { call } = await connect(ctx);
+  const { dir, run } = ctx;
+  const policy = async () => (await call('delegate_policy')).structuredContent;
+  assert.equal((await policy()).mode, 'manual');
+  assert.ok((await call('panel_auto', { folder: dir, mode: 'maximum' })).isError);
+  assert.notEqual(run(['queue', 'not enabled']).status, 0);
+  assert.equal(run(['auto', 'balanced']).status, 0);
+  assert.equal((await policy()).mode, 'balanced');
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { react: '18' } }));
+  assert.match((await policy()).context, /react/);
+  fs.writeFileSync(path.join(dir, 'pyproject.toml'), '');
+  assert.match((await policy()).context, /Python/);
+  const start = async args => (await call('delegate_task', { task: 'Read the project', ...args })).structuredContent.task;
+  const queued = await start({ kind: 'search' });
+  assert.equal(queued.worker, 'connector');
+  assert.equal(queued.state, 'web');
+  assert.equal(queued.write, false);
+  assert.match((await call('delegate_result', { id: queued.id, wait_seconds: 0 })).content[0].text, /Queued/);
+  assert.equal((await start({ worker: 'codex' })).worker, 'codex');
+  assert.equal((await start({ size: 'small' })).worker, 'codex');
+  assert.equal((await start({ kind: 'think' })).worker, 'codex');
+  assert.equal((await start({ kind: 'think', size: 'large' })).worker, 'connector');
+  assert.equal(run(['auto', 'maximum']).status, 0);
+  assert.equal((await start({ kind: 'think' })).worker, 'connector');
+  assert.ok((await call('delegate_log', { log: '../outside' })).isError);
+  assert.equal((await call('delegate_review', {})).structuredContent.task.worker, 'connector');
+  assert.equal(run(['auto', 'cli-codex']).status, 0);
+  assert.equal((await policy()).worker, 'codex');
+  assert.notEqual(run(['queue', 'web should be paused']).status, 0);
+  assert.equal((await start({ kind: 'search' })).worker, 'codex');
+  const auto = require('../auto');
+  assert.equal(auto.pinned('cli-gemini', 'review', 'auto'), 'gemini');
+  assert.equal(auto.pinned('cli-gemini', 'review', 'codex'), '');
+  assert.equal(auto.pinned('cli-claude', 'edit'), '');
+  assert.equal(auto.pinned('cli-claude', 'think', 'auto', 'small'), '');
+  assert.equal(run(['auto', 'manual']).status, 0);
+  assert.equal((await start({ kind: 'search' })).worker, 'codex');
+});
+
 test('the plugin runs a task in the open project and returns the answer', async (t) => {
   const { call } = await connect(setup(t, 'answer("sandbox " + args[args.indexOf("--sandbox") + 1] + ": " + brief);'));
   const res = await call('delegate_task', { task: 'Say "hi" & <b>' });
@@ -982,7 +1023,7 @@ test('an incomplete copy of the plugin is noticed during install, and setup show
   assert.match(run(['setup']).stdout, /Antigravity plugin: 0\.9\.0, but this folder has .*install antigravity/);
   // A download with a damaged file.
   const broken = path.join(root, 'broken');
-  for (const f of ['quotabridge.js', 'delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'setup.js', 'package.json', 'LICENSE', 'antigravity', 'skills']) fs.cpSync(path.join(__dirname, '..', f), path.join(broken, f), { recursive: true });
+  for (const f of ['quotabridge.js', 'delegate.js', 'auto.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'setup.js', 'package.json', 'LICENSE', 'antigravity', 'skills']) fs.cpSync(path.join(__dirname, '..', f), path.join(broken, f), { recursive: true });
   fs.writeFileSync(path.join(broken, 'antigravity', 'server.js'), 'throw new Error("half a file")');
   const res = spawnSync(process.execPath, [path.join(broken, 'quotabridge.js'), 'install', 'antigravity'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
   assert.notEqual(res.status, 0);

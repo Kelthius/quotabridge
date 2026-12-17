@@ -150,6 +150,35 @@ window.fetch = async (u, o) => { const s = window.slow; const r = await real(u, 
 
 const skip = !browser ? 'needs Chrome or Edge' : typeof WebSocket === 'undefined' ? 'needs Node.js 22' : false;
 
+test('auto delegation panel queues only read-only work and announces the result', { skip }, async t => {
+  const p = await openPanel(t, ({ A }) => fs.writeFileSync(path.join(A, 'go.mod'), 'module example'));
+  if (!p) return t.skip('the browser did not start');
+  const { A, inPanel, until, set, click } = p;
+  await until("!$('autoSetup').hidden", 'project settings available');
+  await inPanel("$('autoSetup').open = true");
+  await until("$('schedulePrompt').value.includes('claim_task') && $('projectHint').textContent.includes('Go')", 'setup prompt and project context');
+  await set('autoMode', 'cli-codex');
+  await click('applyMode');
+  await until("$('webInstructions').hidden && $('planNote').textContent.includes('Codex only')", 'CLI routing preview');
+  await set('autoMode', 'balanced');
+  assert.equal(await inPanel("return $('webInstructions').hidden"), false);
+  await click('applyMode');
+  await until("$('startButton').textContent === 'Queue for Gemini'", 'routing preview');
+  await set('kind', 'edit');
+  assert.equal(await inPanel("return $('startButton').textContent"), 'Start and allow edits');
+  await set('kind', 'search');
+  await inPanel("$('task').value = 'Map services'");
+  await click('startButton');
+  await until("document.querySelector('#tasks .wait')", 'queued task');
+  assert.equal(p.runs(A), 0);
+  const id = fs.readdirSync(path.join(A, '.delegate')).find(x => /^\d/.test(x));
+  fs.writeFileSync(path.join(A, '.delegate', id, 'result.md'), 'A map');
+  await until("document.querySelector('#tasks .ok') && $('news').textContent.includes('Map services')", 'completion notification');
+  assert.equal(await inPanel("return $('answerReady').hidden"), false);
+  await click('viewAnswer');
+  await until("$('answerReady').hidden && $('tasks').textContent.includes('A map')", 'answer is available');
+});
+
 test('the panel never starts a task in a project you did not confirm', { skip }, async (t) => {
   const p = await openPanel(t);
   if (!p) return t.skip('the browser did not start');
@@ -864,10 +893,10 @@ const pre = document.querySelector('[aria-label="Answer"]'); window.pre = pre; w
   assert.deepEqual(await state(), [`answer-${web}`, 'half an answer', 5, 7]);
   assert.equal(await inPanel(`return window.area.isConnected`), false);
   // Everything hidden opens with the keyboard, and stays open.
-  await inPanel(`document.querySelector('summary').click()`);
+  await inPanel(`document.querySelector('#tasks summary').click()`);
   await until(`unfolded.size === 1`, 'the details are open');
   await inPanel(`notes.delete(keyOf(folder, '${web}')); redraw()`);
-  assert.equal(await inPanel(`return document.querySelector('details').open`), true);
+  assert.equal(await inPanel(`return document.querySelector('#tasks details').open`), true);
   assert.deepEqual(p.problems, []);
 });
 

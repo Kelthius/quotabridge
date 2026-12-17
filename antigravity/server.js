@@ -16,6 +16,7 @@ const { fileURLToPath } = require('url');
 // Installed, everything sits in one folder; in the repository, the shared files are one level up.
 const APP_DIR = fs.existsSync(path.join(__dirname, 'delegate.js')) ? __dirname : path.join(__dirname, '..');
 const core = require(path.join(APP_DIR, 'delegate.js'));
+const auto = require(path.join(APP_DIR, 'auto.js'));
 const { reviewTask, logTask } = require(path.join(APP_DIR, 'tasks.js'));
 const { killTreeSoon, STOP_WAIT_MS } = require(path.join(APP_DIR, 'safe-run.js'));
 const webchat = require(path.join(APP_DIR, 'webchat.js'));
@@ -75,7 +76,7 @@ function checkTask(task) {
 }
 
 /** `make` turns the checked folder into { text, attachment } for the ready-made tasks. */
-function startTask({ folder, task, worker, kind, focus, log, question }, write, make) {
+function startTask({ folder, task, worker, kind, focus, log, question, size }, write, make) {
   // A worker that has this plugin as well must not pass its task on.
   if (process.env.QUOTABRIDGE_DELEGATED) throw new InputError('This is already a delegated task. Do it directly');
   const dir = openFolder(folder);
@@ -83,6 +84,24 @@ function startTask({ folder, task, worker, kind, focus, log, question }, write, 
   if (kind !== undefined && !KINDS.includes(kind)) throw new InputError(`"kind" must be one of: ${KINDS.join(', ')}`);
   if (worker !== undefined && worker !== 'auto' && !WORKER_NAMES.includes(worker)) {
     throw new InputError(`"worker" must be one of: auto, ${WORKER_NAMES.join(', ')}`);
+  }
+  if (size !== undefined && !['small', 'large'].includes(size)) throw new InputError('Choose small or large for size');
+  const category = kind || 'review';
+  const mode = write ? 'manual' : auto.mode(dir);
+  const pinned = auto.pinned(mode, category, worker, size);
+  if (pinned) worker = pinned;
+  if (auto.routes(mode, category, worker, size)) {
+    // Keep the diff and log behind the connector's file policy. Never copy
+    // attachments into a ticket that could expose ignored files.
+    let brief = task;
+    if (make && kind === 'review') {
+      brief = 'Review uncommitted changes with the read-only git diff and status actions. Cite path:line for concrete issues. ' + (focus || '');
+    } else if (make && kind === 'log') {
+      const rel = path.relative(dir, logFile(dir, log)).split(path.sep).join('/');
+      if (require(path.join(APP_DIR, 'tasks.js')).isSecretFile(rel)) throw new InputError('Choose a log without credentials');
+      brief = 'Read ' + rel + ' and explain the first real error, its cause and a fix. ' + (question || '');
+    }
+    return core.queueTask(dir, brief, category, formOf({ source: make ? kind : 'task', kind, text: kind === 'review' ? focus : question, log, worker: 'auto' }));
   }
   const { text, attachment } = make ? make(dir) : { text: task };
   const record = core.createTask(dir, text, { state: 'running', write, form: formOf({ source: make ? kind : 'task', kind, text: kind === 'review' ? focus : question, log, worker: worker || 'auto' }) }, attachment);
@@ -140,7 +159,7 @@ async function waitForTask(dir, id, seconds) {
   const until = Date.now() + Math.min(MAX_WAIT_S, Math.max(0, Number(seconds) || 0)) * 1000;
   for (;;) {
     const task = core.readTask(dir, id, true);
-    if (task.state !== 'running' || Date.now() >= until) return task;
+    if ((task.state !== 'running' && !(task.state === 'web' && task.worker === 'connector')) || Date.now() >= until) return task;
     await new Promise(r => setTimeout(r, 500));
   }
 }
@@ -149,6 +168,7 @@ function describeTask(t) {
   const who = `${t.worker || 'no worker yet'}${t.model ? ` (${t.model})` : ''}`;
   if (t.state === 'unreadable') return `The record of task ${t.id} cannot be read. Look at the folder .delegate/${t.id} in the project.`;
   if (t.state === 'running') return `Task ${t.id} is still running (${who}). Call delegate_result with this id to wait for it.`;
+  if (t.state === 'web' && t.worker === 'connector') return `Queued ${t.id} for Gemini web. Pickup requires a running connector and a Gemini schedule. Continue independent work, then call delegate_result with this id. Do not submit the same task again.`;
   if (t.state === 'web') return `Task ${t.id} waits for the user. In the QuotaBridge panel they copy it into Gemini, and the answer comes back when they copy it there. Ask them to tell you when it is done, then call delegate_result with this id.`;
   const parts = [t.worker === 'web' ? `Task ${t.id}: answered in a web chat.` : `Task ${t.id}: ${t.state}. Worker: ${who}, ${t.seconds} s.`];
   if (t.result) parts.push(t.result.trim());
@@ -221,7 +241,10 @@ async function folderState(folder, { fromPanel = false, choose = false, ...view 
       unfinished = core.unfinishedDeletions(current);
     } catch (e) { problem = e.message; current = ''; }
   }
-  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? [...chosen, ...recent] : [])])], ...seen, unfinished, watching: fromPanel ? watching() : null };
+  const autoMode = current ? auto.mode(current) : 'manual';
+  return { folder: current, problem, folders: [...new Set([...roots, ...(fromPanel ? [...chosen, ...recent] : [])])], ...seen, unfinished, watching: fromPanel ? watching() : null,
+    autoMode, autoKinds: KINDS.filter(k => auto.routes(autoMode, k)), pinnedWorker: auto.cliWorker(autoMode),
+    pinnedKinds: KINDS.filter(k => auto.pinned(autoMode, k)) };
 }
 
 // --- Tools -------------------------------------------------------------------
@@ -255,8 +278,8 @@ function logFile(dir, input) {
 }
 
 const delegate = (write, make, kind) => async (args) => {
-  const { dir, id } = startTask(kind ? { ...args, kind } : args, write, make && (folder => make(folder, args)));
-  return taskAnswer(dir, await waitForTask(dir, id, args.wait_seconds ?? 45));
+  const { dir, id, queued } = startTask(kind ? { ...args, kind } : args, write, make && (folder => make(folder, args)));
+  return taskAnswer(dir, await waitForTask(dir, id, queued ? 0 : args.wait_seconds ?? 45));
 };
 
 /** Prepares a task for a person to copy. Nothing is sent from here. */
@@ -281,6 +304,34 @@ async function prepareWebTask({ folder, task, files, source = 'task', log, kind 
 
 const TOOLS = [
   {
+    name: 'delegate_policy',
+    title: 'Check project delegation settings',
+    description: 'Check this project before large searches, reviews or analysis. Returns its CLI or Gemini web route and stack hints. Does not change settings.',
+    inputSchema: { type: 'object', properties: { folder: folderInput }, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    async run({ folder }) {
+      const dir = openFolder(folder);
+      const mode = auto.mode(dir);
+      const context = auto.profile(dir);
+      const worker = auto.cliWorker(mode);
+      const route = worker ? 'Use only the selected CLI (' + worker + ') for substantial analysis. Leave worker unset. Web pickup is paused.' :
+        mode === 'manual' ? 'Only delegate on request.' : 'Queue substantial analysis for Gemini web. Check delegate_result later.';
+      return { content: [{ type: 'text', text: `Mode: ${mode}. ${context}. ${route}` }],
+        structuredContent: { mode, context, worker, prompt: auto.prompt } };
+    }
+  },
+  {
+    name: 'panel_auto',
+    description: 'For the panel: choose a CLI or Gemini web delegation for this project.',
+    inputSchema: { type: 'object', properties: { folder: folderInput, key: { type: 'string' }, mode: { type: 'string', enum: auto.modes } }, required: ['key', 'folder', 'mode'], additionalProperties: false },
+    _meta: appOnly,
+    async run({ folder, key, mode }) {
+      if (key !== PANEL_KEY) throw new InputError('Change auto delegation in the panel.');
+      auto.configure(openFolder(folder), mode);
+      return { content: [{ type: 'text', text: mode }], structuredContent: { mode } };
+    }
+  },
+  {
     name: 'quotabridge_panel',
     title: 'Open QuotaBridge',
     description: 'Opens the QuotaBridge panel and returns the remaining quota and recent delegated tasks.',
@@ -300,8 +351,10 @@ const TOOLS = [
   {
     name: 'delegate_task',
     title: 'Delegate a read-only task',
-    description: 'Hands a read-only task (search, summary, review) to another AI plan on this computer and returns its answer. The worker is not allowed to change files.',
-    inputSchema: withKind(kindInput(['search', 'review', 'think'], '"search": find, list, or summarize (quick model). "review": look for bugs (strong model, default). "think": hard analysis or a plan (strongest model).')),
+    description: 'Delegate a read-only search, review or analysis. Follow delegate_policy for a pinned CLI or a scheduled Gemini web task. A named worker always selects its CLI.',
+    inputSchema: { ...taskInput, properties: { ...taskInput.properties,
+      kind: kindInput(['search', 'review', 'think'], 'Search, review (default), or think through a plan.'),
+      size: { type: 'string', enum: ['small', 'large'], description: 'Small tasks stay off the Gemini queue. Large analysis can use Balanced mode.' } } },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: delegate(false)
   },

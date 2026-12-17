@@ -6,7 +6,7 @@ const TOOL_ICON_CAT = {
   read_file: 'read', read_files: 'read', file_outline: 'read', list_directory: 'read',
   search_files: 'read', find_files: 'read', get_file_info: 'read',
   project_summary: 'read',
-  write_file: 'write', write_files: 'write', edit_file: 'write', edit_files: 'write', delete_file: 'write',
+  claim_task: 'write', submit_result: 'write', write_file: 'write', write_files: 'write', edit_file: 'write', edit_files: 'write', delete_file: 'write',
   move_file: 'write', create_directory: 'write', set_project: 'write',
   execute_command: 'shell', background_job: 'shell', run_preset: 'shell',
   dotnet_build: 'csharp', dotnet_test: 'csharp', dotnet_format: 'csharp', dotnet_project: 'csharp',
@@ -30,6 +30,8 @@ const TOOL_ICONS = {
   get_file_info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   project_summary: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
   write_file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>',
+  submit_result: '<path d="M4 4h16v16H4z"/><path d="m7 12 3 3 7-7"/>',
+  claim_task: '<path d="M4 4h16v16H4zM12 7v10m-4-4 4 4 4-4"/>',
   write_files: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   edit_file: '<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>',
   edit_files: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="M15 5l3 3"/>',
@@ -2449,7 +2451,7 @@ function renderProfilesBadge(d){
   const togShell = document.getElementById('togDisableShell');
   if (togShell) {
     togShell.checked = shellState.checked;
-    togShell.disabled = shellState.disabled;
+    togShell.disabled = !!lastDashboard?.tasksOnly || shellState.disabled;
     const sw = document.getElementById('disableShellSwitch') || togShell.closest('.switch');
     if (sw) sw.classList.toggle('is-locked', shellState.disabled);
     const row = document.getElementById('disableShellRow') || togShell.closest('.toggle-item');
@@ -5039,7 +5041,7 @@ let prevTransportKey = '';
 
 let callsFilterMode = 'all';
 let callsSearchQuery = '';
-const WRITE_TOOL_NAMES = new Set(['write_file', 'write_files', 'edit_file', 'edit_files', 'delete_file', 'move_file', 'create_directory', 'set_project']);
+const WRITE_TOOL_NAMES = new Set(['claim_task', 'submit_result', 'write_file', 'write_files', 'edit_file', 'edit_files', 'delete_file', 'move_file', 'create_directory', 'set_project']);
 
 function filterRecentCalls(calls, mode, query){
   const list = Array.isArray(calls) ? calls : [];
@@ -5833,7 +5835,11 @@ async function tick(){
     if (d.skipJail) badgeParts.push('JAIL BYPASSED');
     const statusLine = document.getElementById('statusLine');
     // A long folder name gets shorter. Who can reach it always stays readable.
-    const line = ['ONLINE', folder, reachOf(d).badge];
+    const line = [d.tasksOnly ? 'TASKS ONLY' : 'ONLINE', folder, reachOf(d).badge];
+    for (const id of ['togDisableShell', 'togSkipJail', 'togProtectSecrets', 'linkModeWithToken', 'pickBtn', 'projectPath']) {
+      const control = document.getElementById(id);
+      if (control) control.disabled = !!d.tasksOnly;
+    }
     if (statusLine.textContent !== line.join(' · ')) {
       statusLine.replaceChildren(...line.map((text, i) => Object.assign(document.createElement('span'), { textContent: (i ? ' · ' : '') + text })));
     }

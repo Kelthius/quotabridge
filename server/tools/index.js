@@ -21,6 +21,7 @@ const { createPromptsAndResources } = require('./prompts-resources');
 // Core tool modules
 const fileReadMod = require('./core/file-read');
 const fileWriteMod = require('./core/file-write');
+const submitResultMod = require('./core/submit-result');
 const fileEditMod = require('./core/file-edit');
 const searchMod = require('./core/search');
 const shellMod = require('./core/shell');
@@ -38,7 +39,7 @@ const pythonMod = require('./profiles/python');
 // Preserve exact deterministic tool order
 const byName = new Map();
 for (const mod of [
-  fileReadMod, fileWriteMod, fileEditMod, searchMod, shellMod,
+  fileReadMod, fileWriteMod, submitResultMod, fileEditMod, searchMod, shellMod,
   gitMod, webMod, cliMod, batchMod,
   dotnetMod, cargoMod, nodeMod, pythonMod
 ]) {
@@ -58,7 +59,7 @@ const ORDERED_TOOL_NAMES = [
   'cargo_check', 'cargo_build', 'cargo_test', 'cargo_lint',
   'node_script', 'node_test', 'node_typecheck',
   'python_test', 'python_lint', 'python_typecheck',
-  'batch', 'read_batch', 'available_paths', 'execute'
+  'batch', 'read_batch', 'available_paths', 'execute', 'submit_result', 'claim_task'
 ];
 
 const ALL_TOOL_SPECS = ORDERED_TOOL_NAMES.map(name => {
@@ -83,6 +84,7 @@ const {
 } = deriveToolMetadata(ALL_TOOL_SPECS);
 
 function createToolRegistry({
+  tasksOnly = false,
   pathGuard,
   snapshots,
   getProjectRoot,
@@ -263,6 +265,8 @@ function createToolRegistry({
   }
 
   const deps = {
+    tasksOnly,
+    taskClaims: new Map(),
     pathGuard,
     snapshots,
     getProjectRoot,
@@ -293,7 +297,8 @@ function createToolRegistry({
     runSingleToolCore
   };
 
-  TOOLS = ALL_TOOL_SPECS.map(spec => ({
+  const specs = tasksOnly ? ALL_TOOL_SPECS.filter(t => t.name === 'claim_task' || t.name === 'submit_result') : ALL_TOOL_SPECS;
+  TOOLS = specs.map(spec => ({
     ...spec,
     run: (args, ctx) => spec.run(args, ctx, deps)
   }));

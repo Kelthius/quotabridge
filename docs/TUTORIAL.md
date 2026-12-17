@@ -343,7 +343,7 @@ Both variables must be set together. A checksum mismatch aborts the download —
 
 - [docs/DELEGATION.md](DELEGATION.md) — hand tasks to another AI plan to save quota.
 - [README.md](../README.md) — overview, client compatibility matrix, and hardening comparison.
-- [docs/TOOLS.md](TOOLS.md) — all 39 tools, scopes, and safety boundaries.
+- [docs/TOOLS.md](TOOLS.md) — all 41 tools, scopes, and safety boundaries.
 - [docs/PROFILES.md](PROFILES.md) — ecosystem profiles and the CLI Sandbox.
 - [docs/CLI_OPTIONS.md](CLI_OPTIONS.md) — every flag and environment variable.
 - [docs/SECURITY.md](SECURITY.md) — threat model and egress audit.

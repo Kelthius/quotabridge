@@ -18,22 +18,22 @@ const SUPPORTED_SCOPE_SET = new Set(SUPPORTED_SCOPES);
  * Parse and validate an OAuth `scope` string against `SUPPORTED_SCOPES`.
  * Omitted or whitespace-only scope defaults to `'mcp'`.
  */
-function parseScopes(rawScope) {
+function parseScopes(rawScope, supported = SUPPORTED_SCOPES) {
   const trimmed = rawScope === undefined || rawScope === null ? '' : String(rawScope).trim();
   if (!trimmed) {
-    return { ok: true, scope: 'mcp', scopes: new Set(['mcp']), invalid: [] };
+    return { ok: true, scope: supported[0], scopes: new Set([supported[0]]), invalid: [] };
   }
   const parts = trimmed.split(/\s+/).filter(Boolean);
   const invalid = [];
   const valid = new Set();
   for (const p of parts) {
-    if (SUPPORTED_SCOPE_SET.has(p)) valid.add(p);
+    if (supported.includes(p)) valid.add(p);
     else invalid.push(p);
   }
   if (invalid.length) {
     return { ok: false, scope: '', scopes: new Set(), invalid };
   }
-  const ordered = SUPPORTED_SCOPES.filter(s => valid.has(s));
+  const ordered = supported.filter(s => valid.has(s));
   return {
     ok: true,
     scope: ordered.join(' '),
@@ -132,6 +132,7 @@ function generateVerifyCode() {
 }
 
 function createOAuthManager({
+  taskProject = null,
   quotaBridgeHome,
   port,
   getPort,
@@ -144,8 +145,12 @@ function createOAuthManager({
   onStateChanged = () => {}
 }) {
   const resolvePort = () => (typeof getPort === 'function' ? getPort() : port);
-  const oauthClientsFile = path.join(quotaBridgeHome, 'oauth-clients.json');
-  const oauthTokensFile = path.join(quotaBridgeHome, 'oauth-tokens.json');
+  // Never share grants across restricted projects or with a full server.
+  const prefix = taskProject ? 'oauth-tasks-' + sha256hex(taskProject) + '-' : 'oauth-';
+  const supported = taskProject ? ['mcp:tasks'] : SUPPORTED_SCOPES;
+  const parseGrant = raw => parseScopes(raw, supported);
+  const oauthClientsFile = path.join(quotaBridgeHome, prefix + 'clients.json');
+  const oauthTokensFile = path.join(quotaBridgeHome, prefix + 'tokens.json');
 
   function loadOAuthStore(file) {
     try { return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))); }
@@ -396,8 +401,9 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       if (client) client.lastUsedAt = now;
       saveOAuth();
     }
-    const parsed = parseScopes(rec.scope || 'mcp');
-    const scope = parsed.ok ? parsed.scope : 'mcp';
+    const parsed = parseGrant(rec.scope || 'mcp');
+    if (!parsed.ok) return null;
+    const scope = parsed.scope;
     return {
       ok: true,
       kind: 'oauth',
@@ -554,7 +560,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         authorization_endpoint: `${base}/oauth/authorize`,
         token_endpoint: `${base}/oauth/token`,
         registration_endpoint: `${base}/oauth/register`,
-        scopes_supported: SUPPORTED_SCOPES,
+        scopes_supported: supported,
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
@@ -571,7 +577,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         resource_name: version ? `QuotaBridge v${version}` : 'QuotaBridge',
         authorization_servers: [base],
         bearer_methods_supported: ['header'],
-        scopes_supported: SUPPORTED_SCOPES
+        scopes_supported: supported
       });
       return true;
     }
@@ -591,9 +597,9 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         sendJson(res, 400, { error: 'invalid_redirect_uri', error_description: 'At least one valid https (or http loopback) redirect_uri is required' });
         return true;
       }
-      const scopeParsed = parseScopes(meta.scope);
+      const scopeParsed = parseGrant(meta.scope);
       if (!scopeParsed.ok) {
-        sendJson(res, 400, { error: 'invalid_scope', error_description: `Supported scopes: ${SUPPORTED_SCOPES.join(', ')}` });
+        sendJson(res, 400, { error: 'invalid_scope', error_description: `Supported scopes: ${supported.join(', ')}` });
         return true;
       }
       const authMethod = ['none', 'client_secret_post', 'client_secret_basic'].includes(meta.token_endpoint_auth_method) ? meta.token_endpoint_auth_method : 'client_secret_post';
@@ -660,9 +666,9 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         const rawScopeParam = url.searchParams.has('scope') && url.searchParams.get('scope').trim() !== ''
           ? url.searchParams.get('scope')
           : (client.scope || 'mcp');
-        const scopeParsed = parseScopes(rawScopeParam);
+        const scopeParsed = parseGrant(rawScopeParam);
         if (!scopeParsed.ok) {
-          sendJson(res, 400, { error: 'invalid_scope', error_description: `Supported scopes: ${SUPPORTED_SCOPES.join(', ')}` });
+          sendJson(res, 400, { error: 'invalid_scope', error_description: `Supported scopes: ${supported.join(', ')}` });
           return true;
         }
 
@@ -862,8 +868,9 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       const grantType = form.get('grant_type') || 'authorization_code';
 
       const mintTokens = (cid, keepRefresh, tokenScope) => {
-        const effectiveParsed = parseScopes(tokenScope);
-        const effectiveScope = effectiveParsed.ok ? effectiveParsed.scope : 'mcp';
+        const effectiveParsed = parseGrant(tokenScope);
+        if (!effectiveParsed.ok) throw new Error('Invalid grant scope');
+        const effectiveScope = effectiveParsed.scope;
         const priorAccess = [];
         for (const [h, rec] of oauthTokens.entries()) {
           if (rec && rec.type === 'access' && rec.clientId === cid) priorAccess.push([h, rec.createdAt || 0]);
@@ -912,11 +919,12 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         if (client.authMethod !== 'none' && (!secret || !safeEqual(sha256hex(secret), client.secretHash))) {
           return failToken(401, 'invalid_client', 'Client secret mismatch');
         }
-        const grantedParsed = parseScopes(rec.scope || 'mcp');
-        const grantedScope = grantedParsed.ok ? grantedParsed.scope : 'mcp';
+        const grantedParsed = parseGrant(rec.scope || 'mcp');
+        if (!grantedParsed.ok) return sendJson(res, 400, { error: 'invalid_grant' });
+        const grantedScope = grantedParsed.scope;
         let effectiveScope = grantedScope;
         if (form.has('scope') && String(form.get('scope') || '').trim() !== '') {
-          const reqParsed = parseScopes(form.get('scope'));
+          const reqParsed = parseGrant(form.get('scope'));
           if (!reqParsed.ok || !isScopeSubset(reqParsed.scopes, grantedParsed.scopes)) {
             sendJson(res, 400, {
               error: 'invalid_scope',

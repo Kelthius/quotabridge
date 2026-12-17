@@ -383,6 +383,12 @@ const rawTunnelIdleMin = argValue('--tunnel-idle-minutes', process.env.QUOTABRID
 let TUNNEL_IDLE_MINUTES = Math.max(0, Math.min(1440, Number.isFinite(Number(rawTunnelIdleMin)) ? Math.floor(Number(rawTunnelIdleMin)) : 0));
 let lastMcpActivityAt = Date.now();
 let projectRoot = path.resolve(process.env.QUOTABRIDGE_PROJECT || findPositionalArg(args) || process.cwd());
+const TASKS_ONLY = args.includes('--tasks-only');
+if (TASKS_ONLY) {
+  projectRoot = fs.realpathSync(projectRoot);
+  DISABLE_SHELL = PROTECT_SECRETS = true;
+  SKIP_JAIL = ALLOW_QUERY_TOKEN = INCLUDE_TOKEN_IN_LINK = false;
+}
 
 const MAX_GLOBAL_PRESETS = 100;
 const MAX_PROJECT_PRESETS = 100;
@@ -648,6 +654,7 @@ function stopActiveReplSessions(reason = '') {
 
 async function setProjectAsync(p) {
   const abs = path.resolve(String(p));
+  if (TASKS_ONLY && abs !== projectRoot) throw new Error('Restart --tasks-only for a different project.');
   let st;
   try { st = await fs.promises.stat(abs); } catch { st = null; }
   if (!st || !st.isDirectory()) throw new Error(`Not a folder: ${p}`);
@@ -903,6 +910,7 @@ const snapshots = createSnapshotStore({
 });
 
 const toolRegistry = createToolRegistry({
+  tasksOnly: TASKS_ONLY,
   pathGuard,
   snapshots,
   getProjectRoot: () => projectRoot,
@@ -1057,6 +1065,7 @@ async function readJsonBody(req, maxBytes = 10_000_000) {
 }
 
 oauth = createOAuthManager({
+  taskProject: TASKS_ONLY ? projectRoot : null,
   quotaBridgeHome,
   version: VERSION,
   port: PORT,
@@ -1101,7 +1110,7 @@ function authorized(req, url) {
   if (!TOKEN) return null; // fail closed
   const given = bearerOf(req, url);
   if (given) {
-    if (safeEqual(given, TOKEN)) {
+    if (!TASKS_ONLY && safeEqual(given, TOKEN)) {
       return { ok: true, kind: 'master', clientId: null, scope: 'mcp', scopes: ALL_MASTER_SCOPES };
     }
   }
@@ -1121,7 +1130,7 @@ function authorized(req, url) {
   }
   if (!given) return null;
   const eph = ephemeralTokens.verify(given);
-  if (eph) return eph;
+  if (eph && !TASKS_ONLY) return eph;
   return oauth.verifyOAuthBearer(given);
 }
 
@@ -1170,6 +1179,7 @@ function scheduleFullRestart() {
         projectRoot,
         '--port', String(boundPort || PORT),
         '--no-open',
+        ...(TASKS_ONLY ? ['--tasks-only'] : []),
         ...(READ_ONLY ? ['--read-only'] : []),
         ...(!DISABLE_SHELL ? ['--enable-shell'] : []),
         ...(!PROTECT_SECRETS ? ['--allow-secrets'] : []),
@@ -1263,6 +1273,7 @@ function dashboardData() {
     version: VERSION,
     project: projectRoot,
     recentProjects,
+    tasksOnly: TASKS_ONLY,
     readOnly: READ_ONLY,
     disableShell: DISABLE_SHELL,
     skipJail: SKIP_JAIL,
@@ -1337,7 +1348,7 @@ function dashboardData() {
     tunnelError: tunnelError || null,
     tunnelErrorSeverity: tunnelError ? (tunnelErrorSeverity || 'error') : null,
     mcpBaseUrl: publicUrl ? `${publicUrl}/mcp` : null,
-    mcpUrl: publicUrl ? `${publicUrl}/mcp${TOKEN ? '/' + TOKEN : ''}` : null,
+    mcpUrl: publicUrl ? `${publicUrl}/mcp${TOKEN && !TASKS_ONLY ? '/' + TOKEN : ''}` : null,
     includeTokenInLink: INCLUDE_TOKEN_IN_LINK,
     cloudflareRotateToken: CLOUDFLARE_ROTATE_TOKEN,
     tokenSource,
@@ -1402,6 +1413,7 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
   const { id, method, params } = msg || {};
   const reply = (result) => ({ jsonrpc: '2.0', id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+  if (TASKS_ONLY && /^(resources|prompts)\//.test(method)) return fail(-32601, 'Unavailable in task-only mode');
   switch (method) {
     case 'initialize': {
       if (!params || typeof params !== 'object' || Array.isArray(params)) {
@@ -1411,6 +1423,12 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
       if (typeof pv !== 'string' || !SUPPORTED_PROTOCOL_VERSIONS.has(pv)) {
         return fail(-32602, `Unsupported protocolVersion ${JSON.stringify(pv)}. Supported: ${[...SUPPORTED_PROTOCOL_VERSIONS].join(', ')}`);
       }
+      if (TASKS_ONLY) return reply({
+        protocolVersion: pv,
+        capabilities: { tools: { listChanged: true } },
+        serverInfo: { name: 'QuotaBridge Tasks', version: VERSION },
+        instructions: 'Call claim_task once. Use only the supplied brief. Return the complete answer with submit_result and both IDs.'
+      });
       const presetNames = Object.keys(loadPresets());
       const { profile: activeProfile, effReadOnly, effDisableShell } = toolRegistry.getEffectivePolicy();
       const policyNotes = [`Active profile: ${activeProfile.name}`];
@@ -1495,6 +1513,9 @@ async function handleRpc(msg, sessionId, source, userAgent, authCtx, signal = nu
       return reply({ tools: toolRegistry.toolList(authCtx) });
     }
     case 'tools/call': {
+      if (TASKS_ONLY && !toolRegistry.TOOLS.some(tool => tool.name === params?.name)) {
+        return fail(-32602, 'Only claim_task and submit_result are available.');
+      }
       if (!params || typeof params !== 'object' || Array.isArray(params)) {
         return fail(-32602, 'Invalid params: expected object with name and arguments');
       }
@@ -2015,6 +2036,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/settings') {
       const body = await readJsonBody(req);
+      if (TASKS_ONLY && (body.disableShell === false || body.skipJail || body.protectSecrets === false ||
+          body.allowQueryToken || body.includeTokenInLink)) {
+        return sendJson(res, 400, { error: 'Task-only mode locks project protections and requires OAuth.' });
+      }
       let toolsChanged = false;
       if (typeof body.readOnly === 'boolean') { READ_ONLY = body.readOnly; toolsChanged = true; }
       if (typeof body.disableShell === 'boolean') { DISABLE_SHELL = body.disableShell; toolsChanged = true; }

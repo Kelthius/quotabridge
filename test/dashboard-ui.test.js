@@ -36,7 +36,7 @@ async function waitForServer(baseUrl) {
   throw new Error('Timed out waiting for QuotaBridge server');
 }
 
-test('dashboard UI helpers cover all 38 tools, hide empty/dot args, show filenames in call list, and handle large diffs cleanly', () => {
+test('dashboard UI helpers cover all tools, hide empty/dot args, show filenames in call list, and handle large diffs cleanly', () => {
   const dummyGuard = createPathGuard({
     getProjectRoot: () => process.cwd(),
     isSkipJail: () => false,
@@ -60,8 +60,8 @@ test('dashboard UI helpers cover all 38 tools, hide empty/dot args, show filenam
     onCallCompleted: () => {}
   });
 
-  // All 39 consolidated tools (including batch + read_batch + dotnet + rust + node + python + CLI sandbox tools) must have an explicit icon + category mapping
-  assert.equal(registry.TOOLS.length, 39);
+  // All 41 consolidated tools (including batch + read_batch + dotnet + rust + node + python + CLI sandbox tools) must have an explicit icon + category mapping
+  assert.equal(registry.TOOLS.length, 41);
   for (const t of registry.TOOLS) {
     assert.ok(ui.TOOL_ICONS[t.name], `Missing TOOL_ICONS entry for ${t.name}`);
     assert.ok(ui.TOOL_ICON_CAT[t.name], `Missing TOOL_ICON_CAT entry for ${t.name}`);

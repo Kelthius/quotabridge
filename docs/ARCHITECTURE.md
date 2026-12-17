@@ -16,7 +16,7 @@ flowchart LR
     Dash["Local Web Dashboard<br/>(Loopback + X-Quotabridge-Admin)"]
     Hard["Hardening Controls<br/>server/hardening.js<br/>(Ephemeral Tokens, Approval Gate,<br/>Audit Log, Idle Watchdog)"]
     Guard["Security Guard<br/>server/security.js<br/>(Folder Jail, Secret Guard,<br/>.quotabridgeignore, SSRF, ACLs)"]
-    Tools["39 MCP Tools + Profiles<br/>server/tools/* & cli-runner.js"]
+    Tools["41 MCP Tools + Profiles<br/>server/tools/* & cli-runner.js"]
     FS["Single Local Project Folder"]
 
     AI -->|"HTTPS (OAuth 2.1 / Bearer)"| Tunnel
@@ -38,6 +38,8 @@ flowchart LR
 |---|---|
 | `quotabridge.js` | Entry point: `serve` starts `serve.js`, every other command goes to `delegate.js` |
 | `delegate.js` | Hands a task to another AI app through its official CLI |
+| `auto.js` | Per-project mode, framework hints, local queue records and Gemini schedule prompt |
+| `server/tools/core/submit-result.js` | Reserves queued tasks in memory and publishes a single answer for each connector task |
 | `history.js` | Remembers the finished tasks of a project, so the panel can filter and search thousands without reading them all each time |
 | `panel.js` | Shows the Antigravity panel in a normal browser, on this computer only |
 | `webchat.js` | The short way to the Gemini app and back: what to copy, and waiting for the copied answer |
@@ -56,7 +58,7 @@ flowchart LR
 | `server/cli-runner.js` | Structured 3-mode (`oneshot`, `repl`, `auto`) allowlisted CLI execution engine with bounded transcripts & idle cleanup |
 | `server/snapshots.js` | 20 MB in-memory ring buffer storing pre-edit file snapshots for atomic 1-click Undo / partial batch revert |
 | `server/folder-picker.js` | Native OS folder & file picker dialogs (macOS AppleScript, Windows PowerShell/WinForms, Linux zenity/kdialog) |
-| `server/tools/` | 39 self-describing MCP tools across `core/` (files, edit, search, git, shell, web, batch, cli), `profiles/` (`dotnet`, `cargo`, `node`, `python`), and `shared/` (`edit-engine`, `runner`, `fs-helpers`, `output`, `validation`) |
+| `server/tools/` | 41 self-describing MCP tools across `core/` (files, edit, search, git, shell, web, batch, cli), `profiles/` (`dotnet`, `cargo`, `node`, `python`), and `shared/` (`edit-engine`, `runner`, `fs-helpers`, `output`, `validation`) |
 | `tools/bench-history.js` | Measures the panel's server with 100 to 10,000 tasks, optionally against another version. Not installed |
 | `dashboard/` | Zero-framework vanilla HTML/CSS/JS local control plane (`index.html`, `app.js`, `style.css`), zero external network dependencies |
 

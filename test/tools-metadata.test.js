@@ -60,7 +60,7 @@ test('all registered tools have complete self-describing metadata and derived se
     nextCallId: () => 'call-1'
   });
 
-  assert.equal(registry.TOOLS.length, 39);
+  assert.equal(registry.TOOLS.length, 41);
 
   const seen = new Set();
   for (const t of registry.TOOLS) {

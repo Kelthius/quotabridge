@@ -57,6 +57,7 @@ function deriveToolMetadata(toolSpecs) {
   function isToolAllowedByScope(tool, scopeSet) {
     if (!scopeSet) return true;
     const name = typeof tool === 'string' ? tool : tool.name;
+    if (scopeSet.has('mcp:tasks')) return name === 'claim_task' || name === 'submit_result';
     if (SHELL_EXEC_TOOLS.has(name) || PROFILE_EXEC_TOOLS.has(name)) return scopeAllowsShell(scopeSet);
     if (SHELL_READ_TOOLS.has(name) || BATCH_TOOLS.has(name)) return scopeAllowsRead(scopeSet) || scopeAllowsShell(scopeSet);
     if (READ_ONLY_TOOLS.has(name)) return scopeAllowsRead(scopeSet);

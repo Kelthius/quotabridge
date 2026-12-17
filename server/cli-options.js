@@ -4,7 +4,7 @@ const VALUE_OPTIONS = ['--port', '--token', '--tunnel-idle-minutes'];
 const SWITCHES = [
   '--cloudflare', '--funnel', '--no-tunnel', '--no-open', '--read-only', '--enable-shell', '--disable-shell',
   '--allow-secrets', '--dangerously-skip-jail', '--confirm-writes', '--no-confirm-writes', '--audit-log', '--allow-query-token',
-  '--rotate-token', '--check-updates'
+  '--rotate-token', '--check-updates', '--tasks-only'
 ];
 
 const HELP = `Usage: node quotabridge.js serve [project-folder] [options]
@@ -18,6 +18,7 @@ Connection:
   --no-open                   Do not open the dashboard in a browser
 
 Protection:
+  --tasks-only                Only claim queued tasks and return answers via project-specific OAuth
   --read-only                 Turn off every tool that changes files or runs commands
   --confirm-writes            Ask in the dashboard before each change (default)
   --no-confirm-writes         Let the AI change files without asking
@@ -34,6 +35,9 @@ function checkCliOptions(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(HELP);
     process.exit(0);
+  }
+  if (argv.includes('--tasks-only') && argv.some(a => ['--enable-shell', '--dangerously-skip-jail', '--allow-secrets', '--allow-query-token'].includes(a))) {
+    fail('--tasks-only requires a protected workspace and OAuth');
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

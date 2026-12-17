@@ -48,6 +48,99 @@ function setupWorkspace(t, { disableShell = true } = {}) {
   return { dir, snapshots, registry };
 }
 
+test('queued briefs are project-specific, tamper checked and reclaimable after expiry', async t => {
+  const { dir, registry } = setupWorkspace(t);
+  const other = setupWorkspace(t);
+  const auto = require('../auto');
+  const core = require('../delegate');
+  const previous = process.env.QUOTABRIDGE_HOME;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-queue-'));
+  process.env.QUOTABRIDGE_HOME = home;
+  const now = Date.now;
+  t.after(() => {
+    Date.now = now;
+    if (previous === undefined) delete process.env.QUOTABRIDGE_HOME;
+    else process.env.QUOTABRIDGE_HOME = previous;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  auto.configure(dir, 'balanced');
+  assert.equal(auto.mode(other.dir), 'manual');
+  const record = core.queueTask(dir, 'List components');
+  const claim = () => registry.callTool('claim_task', {});
+  const task = path.join(dir, record.rel, 'task.md');
+  fs.writeFileSync(task, 'Changed by another process');
+  await assert.rejects(claim(), /unavailable/);
+  fs.writeFileSync(task, 'List components');
+  const original = JSON.parse(await claim());
+  assert.match(await claim(), /empty/);
+  Date.now = () => now() + 31 * 60000;
+  const next = JSON.parse(await claim());
+  assert.equal(original.task_id, next.task_id);
+  assert.notEqual(original.claim_id, next.claim_id);
+  const answer = claim_id => registry.callTool('submit_result', { task_id: next.task_id, claim_id, content: 'Two components' });
+  await assert.rejects(answer(original.claim_id), /claim_id/);
+  await answer(next.claim_id);
+  assert.equal(core.readTask(dir, record.id, true).result, 'Two components');
+  assert.match(await claim(), /empty/);
+});
+
+test('submit_result accepts only one bounded answer for a pending connector task', async t => {
+  const { dir, registry } = setupWorkspace(t);
+  const id = '20261217040000-abcd';
+  const task = path.join(dir, '.delegate', id);
+  const result = path.join(task, 'result.md');
+  const status = { state: 'web', pid: 0, started: new Date().toISOString(), acceptResult: true };
+  const setStatus = patch => fs.writeFileSync(path.join(task, 'status.json'), JSON.stringify({ ...status, ...patch }));
+  const submit = (patch = {}, auth) => registry.callToolDetailed('submit_result',
+    { task_id: id, content: 'Answer π', ...patch }, '', 'MCP', '', auth);
+  const refused = (...args) => assert.rejects(submit(...args));
+  await refused();
+  fs.mkdirSync(task, { recursive: true });
+  setStatus({});
+  await refused();
+  fs.writeFileSync(path.join(task, 'task.md'), 'A question');
+  for (const patch of [{ state: 'running' }, { state: 'done' }, { state: 'cancelled' }, { acceptResult: false }, { worker: 'web' }]) {
+    setStatus(patch);
+    await refused();
+  }
+  setStatus({});
+  await refused({}, { scopes: new Set(['mcp:read']), scope: 'mcp:read' });
+  for (const patch of [{ task_id: '../' + id }, { path: 'other' }, { content: '  ' }, { content: 'π'.repeat(524289) }]) {
+    await refused(patch);
+  }
+  assert.equal(fs.existsSync(result), false);
+  fs.writeFileSync(result, '');
+  await refused();
+  assert.equal(fs.statSync(result).size, 0);
+  fs.unlinkSync(result);
+  const replies = await Promise.allSettled([submit(), submit({ content: 'second' })]);
+  assert.equal(replies.filter(r => r.status === 'fulfilled').length, 1);
+  assert.match(replies.find(r => r.status === 'rejected').reason.message, /already has a result/);
+  assert.equal(fs.readFileSync(result, 'utf8'), replies[0].status === 'fulfilled' ? 'Answer π' : 'second');
+  assert.deepEqual(fs.readdirSync(task).sort(), ['result.md', 'status.json', 'task.md']);
+});
+
+test('submit_result rejects redirected task directories and ignored destinations', async t => {
+  const { dir, registry } = setupWorkspace(t);
+  const task_id = '20261217040000-abcd';
+  const folder = path.join(dir, '.delegate');
+  const target = path.join(dir, 'elsewhere');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'task.md'), 'Question');
+  fs.writeFileSync(path.join(target, 'status.json'), JSON.stringify({ state: 'web', acceptResult: true, pid: 0, started: new Date().toISOString() }));
+  const link = path.join(folder, task_id);
+  fs.symlinkSync(target, link, 'junction');
+  const submit = () => registry.callToolDetailed('submit_result', { task_id, content: 'Answer' });
+  await assert.rejects(submit(), /without links/);
+  assert.equal(fs.existsSync(path.join(target, 'result.md')), false);
+  fs.unlinkSync(link);
+  fs.renameSync(target, link);
+  fs.writeFileSync(path.join(dir, '.quotabridgeignore'), 'result.md\n');
+  await assert.rejects(submit(), /Secret Guard/);
+  assert.equal(fs.existsSync(path.join(link, 'result.md')), false);
+});
+
 test('async file tools, directory traversal, search secret skipping, and snapshot revert', async (t) => {
   const { dir, snapshots, registry } = setupWorkspace(t);
 
@@ -1051,6 +1144,7 @@ test('all JS files pass syntax check and tools/snapshots avoid fs.*Sync', () => 
   const jsFiles = [
     'quotabridge.js',
     'delegate.js',
+    'auto.js',
     'tasks.js',
     path.join('antigravity', 'server.js'),
     'serve.js',

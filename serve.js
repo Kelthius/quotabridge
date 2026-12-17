@@ -129,8 +129,8 @@ function writeSecretFile(filePath, content) {
 
 function loadToken() {
   const rotate = args.includes('--rotate-token');
-  if (rotate) {
-    for (const f of ['oauth-tokens.json', 'oauth-clients.json']) {
+  if (rotate && fs.existsSync(quotaBridgeHome)) {
+    for (const f of fs.readdirSync(quotaBridgeHome).filter(name => /^oauth-(?:tasks-[a-f0-9]{64}-)?(?:tokens|clients)\.json$/.test(name))) {
       try { fs.unlinkSync(path.join(quotaBridgeHome, f)); } catch {}
     }
   }
@@ -310,6 +310,7 @@ async function main() {
   }
 
   const serverArgs = [path.join(__dirname, 'server', 'index.js')];
+  if (args.includes('--tasks-only')) serverArgs.push('--tasks-only');
   if (args.includes('--read-only')) serverArgs.push('--read-only');
   if (args.includes('--enable-shell')) serverArgs.push('--enable-shell');
   if (args.includes('--disable-shell')) serverArgs.push('--disable-shell');

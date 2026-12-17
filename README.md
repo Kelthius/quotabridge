@@ -155,6 +155,16 @@ Checked on 16 December 2026. Google changes this often.
 
 ## Use It
 
+### Auto delegation by project
+
+Open **Plugins → QuotaBridge → Auto delegation** in Antigravity. Manual is the default. For the EEA or if Gemini schedules are unavailable, select an installed CLI such as Antigravity Gemini, Codex or Claude Code. The worker uses its own provider and quota. No tunnel is needed.
+
+Eligible Gemini web users can select Balanced and copy the schedule prompt. For self-contained briefs, `serve <project> --tasks-only --cloudflare` opens a temporary public address protected by OAuth. The connector can only claim a queued task and return its answer.
+
+[Setup prompt and walkthrough](docs/DELEGATION.md#auto-delegation) · [Provider requirements](docs/CONNECTOR_REVIEW.md#provider-rules)
+
+### Commands
+
 | You want to | In the app | In a terminal |
 |---|---|---|
 | Hand over any task | `/delegate …` | `node quotabridge.js run "…"` |
@@ -232,6 +242,8 @@ Your browser opens the dashboard at `http://127.0.0.1:9494/`. Only this computer
 </details>
 
 New here? Follow the [step-by-step tutorial](docs/TUTORIAL.md).
+
+For a connected web chat, run `node quotabridge.js web "Review src/login.js"` from your project. The printed prompt uses [`submit_result`](docs/DELEGATION.md#3-hand-over-a-task) to return one answer without a dashboard prompt. If the app asks for permission, grant it only for **Submit Task Result**. Keep confirmation enabled for general writes.
 
 <details>
 <summary><strong>Three ways to sign in a client</strong></summary>
@@ -324,7 +336,7 @@ Matched files are blocked across `read_file`, `write_file`, `edit_file`, `move_f
 | Handing tasks to Claude Code | Automatic tests only |
 | Panel in the browser, copy and paste | Tested on Windows with a sample project |
 | macOS and Linux | Automatic tests only |
-| Connecting Claude, ChatGPT, or Gemini to your files | Tested with a simulated client and Gemini's sign-in address, not in the real web chats |
+| Connecting Claude, ChatGPT, or Gemini to your files | Tested with a simulated client and with Gemini scheduled tasks using `read_file` and `write_file`. The new `submit_result` path has local MCP coverage only |
 | Google AI Ultra extra allowance | Not tested with a real Ultra plan |
 
 Did something not work, or did it work on an untested part? Please [open an issue](https://github.com/Kelthius/quotabridge/issues).
@@ -341,12 +353,13 @@ With the ZIP, download the new one, replace the folder, and run `setup.bat` agai
 |---|---|
 | [docs/START.md](docs/START.md) | Start here: the first tasks step by step, and questions about Gemini web |
 | [docs/DELEGATION.md](docs/DELEGATION.md) | Hand tasks to your other AI plans (Gemini, Codex, Claude) with one command, a ready-made skill, or a web chat |
+| [docs/CONNECTOR_REVIEW.md](docs/CONNECTOR_REVIEW.md) | Provider rules, results from scheduled tasks and a comparison with fxckmcp |
 | [docs/MODELS.md](docs/MODELS.md) | Which model does which kind of task, with benchmarks, our own tests, and their limits |
 | [docs/TUTORIAL.md](docs/TUTORIAL.md) | Complete hands-on tutorial: install, local-only run, `.quotabridgeignore`, all client setups, approval gate, safe testing, production hygiene, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Complete threat model, auth flows, defense-in-depth architecture, and egress audit |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, request lifecycle, module map, and `~/.quotabridge/` storage model |
 | [docs/CLI_OPTIONS.md](docs/CLI_OPTIONS.md) | Complete CLI flags and environment variables reference |
-| [docs/TOOLS.md](docs/TOOLS.md) | All 39 MCP tools, scopes, output budgets, and safety boundaries |
+| [docs/TOOLS.md](docs/TOOLS.md) | All 41 MCP tools, scopes, output budgets, and safety boundaries |
 | [docs/PROFILES.md](docs/PROFILES.md) | Ecosystem profiles (`C#`, `Rust`, `Node.js`, `Python`), CLI Sandbox, and REPL engine |
 | [docs/HARDENING_CHANGELOG.md](docs/HARDENING_CHANGELOG.md) | Detailed breakdown of every change compared with Easy MCP |
 | [SECURITY.md](SECURITY.md) | Vulnerability reporting policy |

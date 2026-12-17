@@ -220,6 +220,8 @@ const ALWAYS_CONFIRM_TOOLS = new Set([
 function requiresApprovalForCall(toolName, toolArgs, toolMeta = null, lookupMeta = null) {
   const name = String(toolName || '');
   if (ALWAYS_CONFIRM_TOOLS.has(name)) return true;
+  // A web task explicitly opts into one create-only answer. It still requires write scope.
+  if (['submit_result', 'claim_task'].includes(name) && toolMeta?.name === name && toolMeta.write === true) return false;
   if (toolMeta && (toolMeta.write || toolMeta.shell || toolMeta.preset || toolMeta.profileExec)) return true;
   if (name === 'batch' && toolArgs && Array.isArray(toolArgs.calls)) {
     // Resolve each sub-call's metadata so profile-exec tools (cargo_*, dotnet_*,

@@ -83,6 +83,22 @@ On by default with `quotabridge.js serve`. Turn it off with `--no-confirm-writes
 
 ---
 
+### Connector answers
+
+Use `--tasks-only` to pin the server to one project and expose exactly two MCP tools. It accepts OAuth with `mcp:tasks` and rejects master and temporary bearer tokens. The grant is stored separately by canonical project path. Files, resources, prompts, general writes, shell commands and unqueued submissions are unavailable. The connector receives the queued brief and project hints. Review the brief before queueing. CLI modes pause both pickup and return.
+
+Stop the public tunnel when you finish.
+
+`auto balanced` and `auto maximum` enable queued work for the selected project. `auto manual` pauses it. The same choices appear in the panel. `queue` creates a read-only task. The user's QuotaBridge home holds the mode and a pending record under `auto/<project hash>`, separate from project files. Each record contains a digest of the brief and project hints. A modified brief is rejected at pickup.
+
+Any trusted connector with write scope and the enabled tools can call `claim_task` without a local approval. This reserves one task and returns its brief. Pickup does not authenticate the brand of the calling app. Only expose the project to clients you trust. For queued tasks, `submit_result` requires the current claim ID and matching OAuth client ID where available. Reservations last 30 minutes in one running server. Run just one server for the queue. Changing to Manual stops new pickup and submission but cannot retract a brief already read. Remove a pending task to cancel it. Other file and command tools retain their normal controls.
+
+Creating a task with `quotabridge.js web` opts that task into one `submit_result` write without a dashboard prompt. The server requires write permission, a matching pending task with `acceptResult: true`, and a missing result file. Read-only mode, tool restrictions and Secret Guard still apply. Paste tasks and tasks from older versions have no opt-in. Normal `write_file` calls to the same location still require approval when confirmation is on.
+
+Only use this with trusted clients. Any authorized writer that knows the task ID can submit the first answer. The ID does not authenticate a specific AI. Treat answers as untrusted text. Disable `submit_result` in the dashboard if you need to review every answer before saving it.
+
+The tool checks the task directory and metadata for links and publishes a complete file with a hard link. Filesystems without hard links will reject the submission. The result file marks the task complete, so deleting it manually can reopen the task. Remove the task through QuotaBridge when you no longer need it.
+
 ## 6. Execution Sandboxing & Process Hygiene
 
 - **Arbitrary Shell OFF by default:** `execute_command` is hidden and rejected unless `--enable-shell` is passed or toggled in the dashboard.

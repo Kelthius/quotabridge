@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -109,14 +109,14 @@ async function obtainScopedTokens(baseUrl, adminSecret, requestedScope) {
   return { client, token: await tokRes.json() };
 }
 
-async function rpcCall(baseUrl, bearer, method, params = {}) {
+async function rpcCall(baseUrl, bearer, method, params = {}, id = 1) {
   const res = await fetch(`${baseUrl}/mcp`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${bearer}`
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+    body: JSON.stringify({ jsonrpc: '2.0', id, method, params })
   });
   assert.equal(res.status, 200);
   return res.json();
@@ -532,6 +532,82 @@ test('live server enforces 4-tier OAuth scopes, SSE scope binding, dashboard gat
   assert.ok(Number(mcp429.headers.get('retry-after')) >= 1);
 });
 
+test('task-only OAuth survives a process restart and stays bound to one project and two tools', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-restart-'));
+  const work = path.join(root, 'dummy');
+  const other = path.join(root, 'other');
+  for (const dir of [work, other]) fs.mkdirSync(dir);
+  const port = await getFreePort();
+  const base = 'http://127.0.0.1:' + port;
+  const env = { ...process.env, QUOTABRIDGE_HOME: path.join(root, 'home'), QUOTABRIDGE_PORT: String(port),
+    QUOTABRIDGE_TUNNEL: 'none', QUOTABRIDGE_ENABLE_SHELL: '1' };
+  const cli = (...args) => execFileSync(process.execPath, [path.resolve(__dirname, '../quotabridge.js'), ...args],
+    { cwd: work, encoding: 'utf8', env });
+  let child;
+  async function stop() {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const gone = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await gone;
+  }
+  t.after(async () => {
+    await stop();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  });
+  async function start(dir, restricted = true) {
+    await stop();
+    child = spawn(process.execPath, [path.resolve(__dirname, '../server/index.js'), dir, '--no-tunnel',
+      '--confirm-writes', ...(restricted ? ['--tasks-only'] : [])],
+    { env: { ...env, QUOTABRIDGE_PROJECT: dir }, stdio: 'ignore' });
+    await waitForServer(base);
+  }
+  cli('auto', 'balanced');
+  await start(work);
+  for (const route of ['oauth-authorization-server', 'oauth-protected-resource']) {
+    const metadata = await (await fetch(base + '/.well-known/' + route)).json();
+    assert.deepEqual(metadata.scopes_supported, ['mcp:tasks']);
+  }
+  const admin = /quotabridge-admin" content="([^"]+)"/.exec(await (await fetch(base + '/')).text())[1];
+  const { token, client } = await obtainScopedTokens(base, admin, 'mcp:tasks');
+  let n = 0;
+  const call = (method, params) => rpcCall(base, token.access_token, method, params, ++n);
+  const tool = (name, args = {}) => call('tools/call', { name, arguments: args });
+  for (const name of ['read_file', 'write_file', 'execute_command', 'batch']) {
+    const reply = await tool(name);
+    assert.ok(reply.error || reply.result.isError);
+  }
+  assert.ok((await call('resources/list')).error);
+  for (const total of [34, 23]) {
+    const id = /Queued (\S+)/.exec(cli('queue', 'Return ' + total))[1];
+    if (total === 23) await start(work);
+    const list = await call('tools/list');
+    assert.deepEqual(list.result.tools.map(t => t.name).sort(), ['claim_task', 'submit_result']);
+    const claim = JSON.parse((await tool('claim_task')).result.content[0].text);
+    assert.equal(claim.task_id, id);
+    const content = 'START\nTotal ' + total + '\nEND';
+    if (total === 34) {
+      cli('auto', 'cli-gemini');
+      assert.match((await tool('claim_task')).result.content[0].text, /paused/);
+      const paused = await tool('submit_result', { task_id: id, claim_id: claim.claim_id, content });
+      assert.equal(paused.result.isError, true);
+      cli('auto', 'balanced');
+    }
+    const reply = await tool('submit_result', { task_id: id, claim_id: claim.claim_id, content });
+    assert.ok(!reply.result.isError);
+    assert.equal(cli('collect', id).trim(), content);
+  }
+  const refresh = scope => fetch(base + '/oauth/token', { method: 'POST', body: new URLSearchParams({
+    grant_type: 'refresh_token', client_id: client.client_id, refresh_token: token.refresh_token, scope
+  }) });
+  assert.equal((await refresh('mcp:shell')).status, 400);
+  assert.equal((await (await refresh('mcp:tasks')).json()).scope, 'mcp:tasks');
+  for (const [dir, limited] of [[other, true], [work, false]]) {
+    await start(dir, limited);
+    const res = await fetch(base + '/mcp', { headers: { Authorization: 'Bearer ' + token.access_token } });
+    assert.equal(res.status, 401);
+  }
+});
+
 test('one click can allow normal edits from one AI, and nothing more', async (t) => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-home-'));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-work-'));
@@ -567,6 +643,53 @@ test('one click can allow normal edits from one AI, and nothing more', async (t)
     }
   };
   const write = (p) => ({ path: p, content: 'x\n' });
+
+  // Real CLI handoff through MCP with dashboard confirmation still enabled.
+  const cli = (...args) => execFileSync(process.execPath, [path.resolve(__dirname, '../quotabridge.js'), ...args], {
+    cwd: workDir, encoding: 'utf8', env: { ...process.env, QUOTABRIDGE_HOME: homeDir }
+  });
+  const writer = (await obtainScopedTokens(base, admin, 'mcp:write')).token.access_token;
+  // Independent polls use distinct IDs. Identical in-flight JSON-RPC retries are coalesced.
+  let pollId = 10;
+  const pickup = bearer => rpcCall(base, bearer, 'tools/call', { name: 'claim_task', arguments: {} }, ++pollId);
+  const send = (bearer, args) => rpcCall(base, bearer, 'tools/call', { name: 'submit_result', arguments: args });
+  const text = reply => reply.result.content[0].text;
+  assert.match(text(await pickup(first)), /paused/);
+  assert.match(cli('auto', 'balanced'), /claim_task/);
+  fs.writeFileSync(path.join(workDir, 'Cargo.toml'), '');
+  const queued = /Queued (\S+)/.exec(cli('queue', 'Read src and list modules'))[1];
+  const noClaim = { task_id: queued, content: 'premature' };
+  assert.equal((await send(first, noClaim)).result.isError, true);
+  const reader = (await obtainScopedTokens(base, admin, 'mcp:read')).token.access_token;
+  const denied = await pickup(reader);
+  assert.ok(denied.error || denied.result.isError);
+  const pair = await Promise.all([pickup(first), pickup(first)]);
+  assert.equal(pair.filter(r => text(r).includes('Queue empty')).length, 1, pair.map(text).join(' / '));
+  const task = JSON.parse(text(pair.find(r => text(r).startsWith('{'))));
+  assert.equal(task.task_id, queued);
+  assert.match(task.context, /Rust/);
+  assert.equal(task.task, 'Read src and list modules');
+  const claimed = { task_id: queued, claim_id: task.claim_id, content: 'Results for Rust' };
+  assert.equal((await send(second, claimed)).result.isError, true);
+  assert.equal((await send(first, { ...claimed, claim_id: 'wrong' })).result.isError, true);
+  cli('auto', 'manual');
+  assert.equal((await send(first, claimed)).result.isError, true);
+  cli('auto', 'balanced');
+  assert.equal(await ask(first, 'submit_result', claimed), null);
+  assert.equal(cli('collect', queued).trim(), claimed.content);
+  assert.match(text(await pickup(first)), /empty/);
+  for (const label of ['Brook', 'Ridge']) {
+    const prompt = cli('web', 'Count the samples for ' + label);
+    assert.match(text(await pickup(first)), /empty/);
+    assert.match(prompt, /submit_result/);
+    const task_id = /Task (\S+) is ready/.exec(prompt)[1];
+    const answer = { task_id, content: label + ' has three samples.\n\nEND-TEST' };
+    assert.equal(await ask(writer, 'submit_result', answer), null);
+    assert.equal(cli('collect', task_id).trim(), answer.content);
+    assert.equal((await ask(writer, 'write_file', write('.delegate/' + task_id + '/result.md'))).canTrust, false);
+    assert.equal(cli('collect', task_id).trim(), answer.content);
+  }
+  assert.deepEqual((await state()).trustedEditors, []);
 
   assert.equal((await ask(masterToken, 'write_file', write('m.txt'))).canTrust, false, 'only a signed-in AI can be trusted');
   assert.equal((await ask(first, 'write_file', write('package.json'), { decision: 'approve', trust: true })).canTrust, false);

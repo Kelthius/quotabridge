@@ -20,6 +20,7 @@ const { git, killTree, STOP_WAIT_MS } = require('./safe-run');
 const { reviewTask, logTask, webPack, listFiles, checkReferences, hasSecretFiles } = require('./tasks');
 const { KINDS, ORDER, chooseModel } = require('./routes');
 const webchat = require('./webchat');
+const auto = require('./auto');
 
 const IS_WIN = process.platform === 'win32';
 const WORK_DIR = '.delegate';
@@ -52,6 +53,8 @@ const HELP = `Usage:
   node quotabridge.js review ["focus"]       Let another subscription review your uncommitted changes
   node quotabridge.js log <file> ["question"]  Let another subscription explain a log file
   node quotabridge.js web "task"             Prepare a task for a web chat connected through QuotaBridge
+  node quotabridge.js auto [mode]            manual, cli-gemini, cli-codex, cli-claude, balanced or maximum
+  node quotabridge.js queue "task"           Queue a read-only brief for a connected Gemini schedule
   node quotabridge.js web --with <path> "task"
                                              Put the task and files into one text to paste into any web chat
   node quotabridge.js collect <id>           Print the answer of an earlier task (--file - saves one first)
@@ -500,6 +503,9 @@ function deleteTasks(dir, ids, { waiting = false } = {}) {
       if (isThere(away)) throw new Error(`${away} is in the way. Finish that deletion first`);
       // Moved first, which works completely or not at all: no task in the list is half deleted.
       fs.renameSync(from, away);
+      if (state === 'web') {
+        try { fs.unlinkSync(path.join(auto.location(fs.realpathSync(dir)), 'pending', id)); } catch { /* already collected */ }
+      }
     } catch (e) { res.failed.push({ id, error: e.message }); continue; }
     try { removeFolder(away); res.deleted.push(id); } catch (e) { res.pending.push({ id, error: e.message }); }
   }
@@ -862,11 +868,23 @@ async function runWorkers(task, opts) {
 
 // --- Other commands --------------------------------------------------------
 
+function queueTask(dir, text, kind = 'search', form) {
+  if (process.env.QUOTABRIDGE_DELEGATED) throw new Error('This is already a delegated task. Do it directly');
+  if (!auto.webEnabled(auto.mode(dir))) throw new Error('Gemini pickup is paused for this project. Set up Auto delegation first.');
+  if (!['search', 'review', 'log', 'think'].includes(kind)) throw new Error('Only read-only tasks can be queued.');
+  if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw new Error('Enter a task of 1 to 100000 characters.');
+  const brief = require('./tasks').redact(text.trim());
+  const record = createTask(dir, brief, { state: 'web', pid: 0, worker: 'connector', kind, write: false, acceptResult: true, form });
+  try { auto.register(dir, record.id, brief); }
+  catch (e) { saveStatus(record, { state: 'failed', error: 'Could not register task for pickup' }); throw e; }
+  return { ...record, queued: true };
+}
+
 function prepareWeb(dir, text) {
-  const task = createTask(dir, text, { state: 'web', pid: 0 });
+  const task = createTask(dir, text, { state: 'web', pid: 0, acceptResult: true });
   console.log(`Task ${task.id} is ready. Paste this into the web chat that is connected to QuotaBridge:
 
-Use the QuotaBridge connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Write your full answer to ${task.rel}/result.md with write_file, then reply "done".
+Use the QuotaBridge connector. Read ${task.rel}/task.md and do what it says in this project. Read only the files you need. Call submit_result with task_id "${task.id}" and content containing your full answer. Reply "done" only after it succeeds. If unavailable, show the answer here and explain the error.
 
 When it says done: node quotabridge.js collect ${task.id}`);
 }
@@ -944,7 +962,7 @@ function installAntigravityPlugin() {
   }
   try {
     fs.cpSync(source, dir, { recursive: true });
-    for (const name of ['delegate.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
+    for (const name of ['delegate.js', 'auto.js', 'tasks.js', 'routes.js', 'webchat.js', 'safe-run.js', 'history.js', 'quotabridge.js', 'LICENSE']) fs.copyFileSync(path.join(__dirname, name), path.join(dir, name));
     checkPlugin(dir, manifest.version);
   } catch (e) { throw new Error(`The plugin was not installed completely (${e.message}). Close Antigravity and run this again`); }
   return dir;
@@ -1028,6 +1046,29 @@ async function main(argv) {
   }
   if (command === 'setup') return require('./setup').setup(rest);
   const { opts, words } = parseArgs(rest);
+  if (command === 'auto' || command === 'queue') {
+    if (rest.some((arg, i) => arg.startsWith('--') && arg !== '--dir' && rest[i - 1] !== '--dir')) throw new UsageError('Only --dir is supported here');
+    if (command === 'queue') {
+      const record = queueTask(opts.dir, words.join(' '));
+      console.log(`Queued ${record.id} for Gemini web. Check with node quotabridge.js collect ${record.id}`);
+      return 0;
+    }
+    if (words.length > 1) throw new UsageError('Choose one mode from ' + auto.modes.join(', '));
+    if (words.length) auto.configure(opts.dir, words[0]);
+    const mode = auto.mode(opts.dir);
+    console.log(`Project: ${opts.dir}\nMode: ${mode}\nContext: ${auto.profile(opts.dir)}`);
+    if (auto.cliWorker(mode)) {
+      console.log('Automatic plugin analysis uses ' + WORKERS[auto.cliWorker(mode)].label + '. Run setup --check to verify sign-in. Gemini web pickup is paused. No tunnel needed.');
+      return 0;
+    }
+    if (mode === 'manual') {
+      console.log('Choose an available CLI (' + auto.modes.filter(auto.cliWorker).join(', ') + ') or, if eligible for Gemini custom apps and scheduling, balanced or maximum.');
+      return 0;
+    }
+    console.log('Connect the same project in Gemini. In Scheduled tasks, choose a recurring schedule and paste this prompt:\n\n' + auto.prompt);
+    console.log('\nKeep general writes set to ask. Allow only claim_task and submit_result for automatic pickup and return. This command does not open a tunnel or create a schedule.');
+    return 0;
+  }
   if (command === 'quota') { console.log(describeOverview(await getOverview())); return 0; }
   if (command === 'collect') {
     if (opts.file) saveAnswer(opts.dir, words[0], fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8'));
@@ -1068,5 +1109,5 @@ function start(argv) {
 
 module.exports = {
   UsageError, WORKERS, start, pluginVersions, ULTRA_TRIAL_END, findBin, runProcess, runTask, install, aiStudioState, openCodeAccounts, ultraState, saveSettings, keyPrint, tooBusy, poolState, goBuckets, rankWorkers, parseArgs, getOverview, describeOverview, describeChecks, openCodeEnv,
-  createTask, preparePaste, uploadsOf, saveAnswer, readTask, readForm, listTasks, taskIds, needIds, deleteTasks, unfinishedDeletions, finishDeletions, saveStatus, taskAt, recentProjects, releaseLock
+  createTask, queueTask, preparePaste, uploadsOf, saveAnswer, readTask, readForm, listTasks, taskIds, needIds, deleteTasks, unfinishedDeletions, finishDeletions, saveStatus, taskAt, recentProjects, releaseLock
 };

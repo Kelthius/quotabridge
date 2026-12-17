@@ -9,12 +9,12 @@ It does not raise any limit. It spreads work over **your own** plans, through ea
 | | **A. Command line** (recommended) | **B. Web chat through QuotaBridge** | **C. Copy and paste** |
 |---|---|---|---|
 | How | `quotabridge.js run` starts the official app, waits, and returns the answer | You paste a prompt into the web chat, which reads your files through QuotaBridge | One text holds the task and its files. You paste it into the web chat and bring the answer back |
-| Automatic? | Yes. Your AI assistant can do it for you | No. Someone must paste the prompt and approve changes | No. Two copies by hand |
+| Automatic? | Yes. Your AI assistant can do it for you | You give the app a prompt or schedule. It can return one answer automatically if the app permits it | No. Two copies by hand |
 | Works with | Antigravity (`agy`), Codex (`codex`), OpenCode (`opencode`), Claude Code (`claude`) | Gemini web, Claude web, ChatGPT, if your plan and country allow it | Any web chat, in any country it serves |
-| Can change files? | Yes, with `--write` | Yes, after your approval | No |
+| Can change files? | Yes, with `--write` | One answer per new connector task. Project edits follow dashboard policy | No |
 | Needs QuotaBridge running? | No | Yes, with a tunnel | No |
 
-QuotaBridge cannot open a web chat or send a message there, so B and C always need a person.
+QuotaBridge does not open web chats, create schedules or send prompts to a website. With B, the connected app initiates each call. With C, you transfer both the prompt and the answer.
 
 ## Which plans give you extra quota?
 
@@ -78,7 +78,7 @@ Google offers some Gemini models for free through an API key. QuotaBridge uses t
 - Create a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) in a project **without billing**, save it as the environment variable `GEMINI_API_KEY`, and run `setup`.
 - `setup` asks Google whether the key is free, tells you if it would cost money, and turns it on only after your yes. A different key has to be checked again. If you add billing to that project later, the same key starts to cost money.
 - To turn AI Studio off, delete `~/.quotabridge/settings.json`.
-- On the free tier, Google [may use what you send to improve its products, and people may read it](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, the stricter rules for paid use apply. Do not use it for confidential projects.
+- Check the [Gemini API terms](https://aistudio.google.com/docs/terms) before enabling this option. They specify professional or business use and require paid services when making API clients available to users in the EEA, Switzerland or the UK. Separate data-handling provisions apply in those regions. Elsewhere, Google may use free-tier inputs for product improvement and human review. Keep confidential material out of free-tier requests.
 - Google's terms ask for users of 18 or older and ["professional or business purposes, not for consumer use"](https://aistudio.google.com/docs/terms). In the EEA, Switzerland, and the UK, apps made available to others may only use the paid service. Google does not say whether a private free key in OpenCode counts as that, so decide for yourself.
 - The free models are sometimes overloaded. QuotaBridge then moves on to the next plan.
 
@@ -201,6 +201,69 @@ Only Antigravity and OpenCode Go report their remaining quota to scripts. For Co
 
 `.quotabridgeignore` and the approval window protect the QuotaBridge server only. **They do not apply to method A.** The worker is told not to open credentials, but nothing forces it, and what it reads goes to its provider. Do not run it in a folder with secrets you cannot share.
 
+## Auto delegation
+
+Start with the current Antigravity plugin. If you installed an older copy, update it with `node quotabridge.js install antigravity` from this repository and restart Antigravity. Refresh the connector's tool list after updating the server.
+
+**Paste this into Antigravity once for each project.**
+
+> Set up QuotaBridge Auto delegation for this project. Check delegate_policy and open quotabridge_panel. Show me which installed CLIs are ready. If I’m in the EEA or unsure about Gemini web eligibility, recommend a signed-in CLI. If I’m eligible and prefer Gemini web, explain the task-only option and schedule prompt. Leave the choice, permissions and public address to me. Delegate substantial read-only work through my selected route. Keep small tasks, decisions, edits and tests here. Check delegate_result and verify the evidence.
+
+### Installed CLI
+
+For Belgium, Germany and other locations without scheduled custom apps, open **Plugins → QuotaBridge → Auto delegation** and choose an available plan under **Installed CLI**. Click **Apply**. A CLI runs on this computer and may send project context to its provider. Check that provider's plan and data rules. No public URL or Gemini schedule is needed.
+
+For example, run `node quotabridge.js auto cli-gemini --dir "/path/to/project"` to select Antigravity's official `agy` command. The other choices are `cli-codex` and `cli-claude`. This controls Automatic selection for substantial read-only work. A failure is reported without trying a different worker. A named worker overrides this choice. Switching away from web pauses pickup and submission. It keeps queued tasks and does not shut down an existing tunnel or cancel a remote schedule.
+
+### Gemini web for eligible users
+
+Check Google's [custom app](https://support.google.com/gemini/answer/17209137?hl=en) and [schedule](https://support.google.com/gemini/answer/17094710?hl=en) requirements first. Google currently lists US, personal accounts, age 18+, English and History enabled for custom apps. Its tasks page excludes the EEA. A reachable connector does not establish eligibility.
+
+For a **self-contained brief**, use the restricted server. It cannot open project files, inspect a diff or read logs. Include only context you have permission to share. Use an installed CLI for file-dependent work.
+
+```sh
+node quotabridge.js auto balanced --dir "/path/to/project"
+node quotabridge.js serve "/path/to/project" --tasks-only --cloudflare
+```
+
+This opens a temporary public HTTPS endpoint. Use the OAuth URL from the dashboard. Confirm **TASKS ONLY**, the right project and only `mcp:tasks` in the consent request. Select the actual connector name in Gemini. Keep the server and PC awake for pickup.
+
+Quick Tunnel addresses change when the tunnel restarts. Reconnect Gemini if the address changes. QuotaBridge stores project-specific OAuth grants, but Gemini controls saved action permissions and may ask again. Restarting invalidates unfinished claims.
+
+### Connect once
+
+1. Follow [the connection steps](#2-connect-once-per-address) for a project you can share. Keep the same server running for pickup and submission. Use the same project root, OS user and QuotaBridge home for the plugin and server. Only connect clients you trust with queued work.
+2. In **Plugins → QuotaBridge**, select the project and expand **Auto delegation**. Check the detected project hints. Choose **Balanced** and click **Apply**. Settings are separate for every project.
+3. Click **Copy schedule prompt**. In Gemini's Scheduled tasks, select the project's QuotaBridge connector, paste the prompt and choose a recurring time. If your connector has a different name, replace QuotaBridge with that name. Permission for one connector does not transfer to another. Where supported, allow **Claim Next Task** and **Submit Task Result** for automatic runs. Keep general writes and commands set to ask.
+4. Try a read-only search with **Automatic** selected in the panel. Look for **Queue for Gemini** before clicking. The task appears under Waiting. When Gemini returns the answer, click **View answer**. Check the files and lines it cites.
+
+The CLI also prints the schedule prompt. From this repository, replace the folder below with your project.
+
+```sh
+node quotabridge.js auto balanced --dir "/path/to/project"
+node quotabridge.js queue --dir "/path/to/project" "Find where configuration is loaded. Cite paths and line numbers."
+node quotabridge.js collect --dir "/path/to/project" TASK_ID
+```
+
+### Routing
+
+| Project mode | Where the plugin sends work when the plan is Automatic |
+|---|---|
+| Manual (initial) | Uses the existing CLI selection. Scheduled pickup and queued submissions pause. Pending tasks are kept. |
+| Installed CLI | Uses the chosen CLI for substantial analysis. Gemini web pickup and submission pause. |
+| Balanced (recommended) | Queues searches, reviews, log analysis and large planning tasks. Other analysis uses installed plans. |
+| Maximum savings | Also queues ordinary planning tasks. |
+
+Named CLI workers override routing. **Gemini web (you copy and paste)** still prepares a manual handoff. Edits, interface changes and tasks marked small never enter the automatic queue. The skill asks Antigravity to handle small requests directly. If it explicitly delegates a small task, the plugin uses the normal CLI route. The `run`, `review` and `log` terminal commands retain their existing CLI behavior.
+
+The plugin inspects root filenames and selected dependency names when it prepares each task. For example, a Unity project gets hints about frame costs and scene references. A React project gets rendering and accessibility hints. No build scripts run. The brief and hints go to the connected worker. It requests the files it needs through the connector. A review uses the connector's Git view at pickup time, so changes made while waiting may affect the answer.
+
+### What runs automatically
+
+Antigravity decides when to invoke the skill. QuotaBridge routes the calls it receives. It does not intercept every chat message, wake a closed chat, operate the Gemini website or create a schedule for you. The panel updates while it is open. Antigravity can check a task with `delegate_result`. Scheduling and app availability depend on the account. See Google's [custom app requirements](https://support.google.com/gemini/answer/17209137?hl=en) and [task scheduling requirements](https://support.google.com/gemini/answer/17094710?hl=en).
+
+Each schedule run claims at most one task. A claim expires after 30 minutes, allowing a later run to retry. If pickup stalls, check the schedule, connector address, server mode and project selection. A restarted server loses active claims. If the address changed, reconnect and update the schedule. An unavailable schedule leaves the task waiting without sending it to another provider. To stop, select **Manual** and separately pause the schedule in Gemini. Delete unwanted waiting tasks before resuming.
+
 ## B. Web chat through QuotaBridge
 
 Use this when a person has a web plan but none of the command-line apps.
@@ -209,7 +272,7 @@ Use this when a person has a web plan but none of the command-line apps.
 
 | Web app | Custom MCP server |
 |---|---|
-| Gemini web | [Personal account, 18 or over, in the US, English, History on](https://support.google.com/gemini/answer/17209137?hl=en). Not for work or school accounts. Asks before every write |
+| Gemini web | [Personal account, 18 or over, in the US, English, History on](https://support.google.com/gemini/answer/17209137?hl=en). Not for work or school accounts. [Action permissions](https://support.google.com/gemini/answer/18766567?hl=en) can carry across tasks. Some actions still need confirmation. |
 | Claude web | [All plans](https://support.claude.com/en/articles/11175166); Free allows one custom connector |
 | ChatGPT web | [Business, Enterprise, and Edu](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt). The page does not list Free, Go, Plus, or Pro |
 
@@ -235,13 +298,15 @@ A free Cloudflare address changes when the tunnel restarts, and then you must co
    node /path/to/quotabridge/quotabridge.js web "Review src/login.js for bugs. List path:line and the problem."
    ```
 2. Paste the printed text into the web chat. In Gemini, type `@` first and pick the app.
-3. Keep the dashboard open and approve the write of `result.md`. Each request expires after 50 seconds, because web AIs do not wait much longer. Tell the AI to try again if you missed it.
+3. Keep the server running. The chat calls `submit_result` with the task ID and the full answer. QuotaBridge saves it once without a dashboard prompt. If the app offers **Always allow**, use it only for **Submit Task Result** on a trusted connection. Leave ordinary file writes set to ask. A scheduled task can use the same prompt, but the CLI does not create a schedule.
 4. When the chat says "done", print the answer with the command shown in step 1:
    ```bash
    node /path/to/quotabridge/quotabridge.js collect <id>
    ```
 
-Your other assistant can read that short answer instead of all the files. If the chat changed code, check `git diff`, or use **Undo** in the dashboard.
+If the tool is missing, restart the updated server and refresh the connector's tools. Check that the client can read the task and has write access for submission. Prepare a fresh `web` task for an older server's pending request. Keep the original task ID when checking a submission that timed out. Run `collect` before retrying.
+
+Treat returned answers as untrusted text. Review any proposed changes before acting on them.
 
 ## C. Copy and paste
 
@@ -292,4 +357,4 @@ Nothing opens or fills in the website for you, on purpose: see [Stay within the 
 | `Another --write task … is still running` | Wait for it, or stop that process |
 | `This is already a delegated task` | A worker tried to delegate again. This is blocked on purpose |
 | Gemini has no "Custom apps" | Your account, country, or language is not supported yet. Use method A |
-| `No answer yet for task` | Approve the write in the dashboard, or ask the chat to save `result.md` again |
+| `No answer yet for task` | Check the server connection, the task ID and the chat's `submit_result` response |

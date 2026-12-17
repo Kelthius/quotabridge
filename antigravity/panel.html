@@ -114,6 +114,10 @@
   <p class="tagline">Use all the AI plans you already pay for.</p>
   <p id="problem" class="bad" role="alert" hidden></p>
   <p id="status" class="bad" role="status" hidden></p>
+  <div id="answerReady" class="box" hidden>
+    <div class="between"><strong>Gemini answer ready</strong><button id="viewAnswer" type="button">View answer</button></div>
+    <p id="answerTitle" class="note"></p>
+  </div>
 
   <div id="watching" class="box" hidden>
     <div class="head"><h2>Waiting for your Gemini answer</h2><button type="button" id="stopWatching" aria-describedby="watchingText">Stop waiting</button></div>
@@ -131,6 +135,34 @@
     <div class="between"><h2 class="sub">Quota left</h2><span id="checked" class="note"></span><button type="button" id="refresh">Refresh</button></div>
     <ul id="left" class="compare"><li>Checking your plans…</li></ul>
     <p id="quotaNote" class="note warn" role="status"></p>
+    <details id="autoSetup" class="gap" hidden>
+      <summary>Auto delegation · <span id="modeName">Manual</span></summary>
+      <p class="note" id="projectHint"></p>
+      <label class="field gap" for="autoMode">Automatic analysis for this project</label>
+      <div class="row">
+        <div class="grow"><select id="autoMode">
+          <option value="manual">Manual</option>
+          <optgroup label="Installed CLI · no tunnel">
+            <option value="cli-gemini">Antigravity · Gemini</option>
+            <option value="cli-codex">Codex</option>
+            <option value="cli-claude">Claude Code</option>
+          </optgroup>
+          <optgroup label="Gemini web · eligible accounts">
+            <option value="balanced">Balanced</option>
+            <option value="maximum">Maximum savings</option>
+          </optgroup>
+        </select></div>
+        <button type="button" id="applyMode">Apply</button>
+      </div>
+      <p class="note" id="modeHint"></p>
+      <p class="note">In the EEA or without Gemini schedules, choose a CLI you can use. Its provider receives your task and any context the worker needs.</p>
+      <div id="webInstructions" hidden>
+      <p class="note">Check eligibility for Gemini custom apps and schedules first. For self-contained briefs, connect with --tasks-only. Allow Claim Next Task and Submit Task Result only on a trusted connector.</p>
+      <textarea id="schedulePrompt" readonly aria-label="Gemini schedule prompt"></textarea>
+      <button type="button" id="copySchedule">Copy schedule prompt</button>
+      </div>
+      <p class="note" id="modeStatus" role="status"></p>
+    </details>
   </div>
 
   <section>
@@ -189,6 +221,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const PLAN_NAMES = { gemini: 'Antigravity: Gemini', 'agy-claude': 'Antigravity: Claude/GPT', codex: 'Codex', opencode: 'OpenCode Go', aistudio: 'Google AI Studio', ultra: 'AI Ultra extra', claude: 'Claude Code', web: 'Gemini web' };
+PLAN_NAMES.connector = 'Gemini web · Scheduled';
 const STATES = {
   running: ['Working…', 'busy'], done: ['Done', 'ok'], failed: ['Failed', 'bad'], stopped: ['Interrupted', 'bad'],
   cancelled: ['Stopped', 'off'], web: ['Waiting for Gemini', 'wait'], unreadable: ['Cannot be read', 'odd']
@@ -357,6 +390,7 @@ function drawState(state) {
   }
   if ($('otherRow').hidden) select.value = folder;
   if (!folder) { select.value = ''; $('otherRow').hidden = false; }
+  drawMode(state);
   showTarget();
   for (const t of [...state.tasks, ...(state.also || [])]) if (['running', 'web'].includes(t.state)) seenActive.add(t.id);
   drawWatching(state.watching);
@@ -432,7 +466,7 @@ function drawTasks(state) {
     const full = open.get(t.id);
     const k = keyOf(folder, t.id);
     const watched = state.watching?.id === t.id && state.watching.folder === folder && state.watching.until;
-    const key = JSON.stringify([folder, t, open.has(t.id), ...(t.state === 'web' && open.has(t.id) ? [watched, notes.get(k), packs.has(k), pickUp] : [])]);
+    const key = JSON.stringify([folder, t, open.has(t.id), ...(t.state === 'web' && open.has(t.id) ? [watched, notes.get(k), packs.has(k), pickUp, state.autoMode] : [])]);
     const row = rows.get(t.id);
     return [t.id, row?.key === key && row.full === full ? row : { key, full, node: drawTask(t) }];
   });
@@ -475,6 +509,16 @@ function tellNews(tasks) {
   const done = tasks.filter(t => ['running', 'web'].includes(same[t.id]) && same[t.id] !== t.state);
   if (done.some(t => same[t.id] === 'running')) quotaDue = Date.now() + 3000; // it used some
   if (done.length) $('news').textContent = done.map(t => `${STATES[t.state]?.[0] || t.state}: ${t.task}`).join('. ');
+  const answer = done.find(t => t.worker === 'connector' && t.state === 'done');
+  if (answer) {
+    $('answerReady').hidden = false;
+    put('answerTitle', answer.task);
+    const project = folder;
+    $('viewAnswer').onclick = () => {
+      $('answerReady').hidden = true;
+      viewResult(project, answer.id);
+    };
+  }
   before = { folder, states: Object.fromEntries(tasks.map(t => [t.id, t.state])) };
 }
 
@@ -515,6 +559,9 @@ function drawDetail(t, full) {
   const taskPart = (text) => { if (text && text !== t.task) part('Task', text); };
   const part = (title, text, tone = '', ...extra) => box.append(el('div', { className: 'part' }, el('h3', { textContent: title, className: tone }), ...extra), el('pre', { textContent: text, tabIndex: 0, ariaLabel: title }));
   if (t.state === 'web' && t.worker === 'web') { box.append(...drawWeb(t)); taskPart((full?.task || t.task).trim()); box.append(el('p', {}, deleteButton(t))); return box; }
+  if (t.state === 'web' && t.worker === 'connector') {
+    box.append(small(!last?.autoKinds?.length ? 'Pickup paused. Choose a Gemini web mode to resume.' : 'Waiting for a Gemini schedule to return an answer. Keep the connector running. No copying needed.'));
+  }
   if (t.state === 'unreadable') { box.append(small(`QuotaBridge cannot tell what this is, so it leaves it alone. If you do not need it, delete the folder .delegate/${t.id} in your project yourself.`)); return box; }
   if (t.state === 'running' && !t.canCancel) box.append(small('This task was started in another window, chat, or terminal. Stop it there.'));
   if (!full) { box.append(small('Loading…')); return box; }
@@ -859,6 +906,10 @@ document.addEventListener('visibilitychange', () => {
 });
 function switchFolder(target) {
   stopAsking();
+  $('autoSetup').open = false;
+  $('autoSetup').hidden = true;
+  $('answerReady').hidden = true;
+  $('modeStatus').textContent = '';
   view++;
   $('cleared').textContent = '';
   clearMissing();
@@ -913,8 +964,8 @@ function drawStarted() {
   if (started) put('viewTask', started.project === folder ? 'View task' : `View task in ${nameOf(started.project)}`);
 }
 /** Only ever after a click, and the form stays as it is. */
-$('viewTask').onclick = () => run(async () => {
-  const { project, id } = started;
+$('viewTask').onclick = () => viewResult(started.project, started.id);
+const viewResult = (project, id) => run(async () => {
   if (project !== folder) await switchFolder(project);
   else if (filtering()) await showAll();
   if (project !== folder) return;
@@ -938,6 +989,57 @@ const KINDS = {
 };
 const kind = () => $('kind').value;
 const viaWeb = () => $('worker').value === 'web';
+const scheduled = () => $('worker').value === 'auto' && last?.autoKinds?.includes(kind());
+const pinnedPlan = () => $('worker').value === 'auto' && last?.pinnedKinds?.includes(kind()) ? last.pinnedWorker : '';
+const modeNames = { manual: 'Manual', balanced: 'Gemini web · Balanced', maximum: 'Gemini web · Maximum savings',
+  'cli-gemini': 'Antigravity · Gemini', 'cli-codex': 'Codex', 'cli-claude': 'Claude Code' };
+const modeHints = {
+  manual: 'Pause Gemini pickup. Automatic uses installed plans. Queued work is kept.',
+  balanced: 'Automatic queues searches, reviews and log analysis for Gemini. Named plans and edits stay on their usual route.',
+  maximum: 'Automatic also queues hard questions for Gemini. Edits still use installed plans.'
+};
+function previewMode(mode) {
+  $('webInstructions').hidden = !['balanced', 'maximum'].includes(mode);
+  put('modeHint', modeHints[mode] || 'Automatic analysis runs through ' + modeNames[mode] + ' only. Sign in to that CLI first. Web pickup is paused.');
+}
+function drawMode(state) {
+  $('autoSetup').hidden = !folder;
+  const mode = state.autoMode || 'manual';
+  if ($('autoSetup').dataset.project !== folder || $('autoSetup').dataset.mode !== mode) {
+    $('autoSetup').dataset.project = folder;
+    $('autoSetup').dataset.mode = mode;
+    put('modeName', modeNames[mode]);
+    $('autoMode').value = mode;
+    previewMode(mode);
+    showKind();
+  }
+}
+$('autoMode').onchange = () => previewMode($('autoMode').value);
+$('autoSetup').ontoggle = () => {
+  if (!$('autoSetup').open) return;
+  const project = folder;
+  runFor(project, async () => {
+    const policy = await call('delegate_policy', { folder: project });
+    if (project !== folder) return;
+    $('schedulePrompt').value = policy.prompt;
+    put('projectHint', policy.context);
+  });
+};
+$('applyMode').onclick = () => {
+  const project = folder;
+  const mode = $('autoMode').value;
+  runFor(project, async () => {
+    await call('panel_auto', { folder: project, mode, key: PANEL_KEY });
+    if (folder !== project) return;
+    put('modeStatus', modeNames[mode] + ' saved for ' + nameOf(project) + '.');
+    await poll();
+  });
+};
+$('copySchedule').onclick = async () => {
+  if (!$('schedulePrompt').value) return;
+  try { await copyText($('schedulePrompt').value); put('modeStatus', 'Copied. Paste in Gemini Scheduled tasks.'); }
+  catch { $('schedulePrompt').select(); put('modeStatus', 'Copy the selected prompt.'); }
+};
 const ready = () => !!KINDS[kind()].ready; // these bring their own files
 let starting = false;
 /** The one place that decides whether a task can start, and says in which project. */
@@ -945,7 +1047,8 @@ function showTarget() {
   const why = !$('otherRow').hidden ? (folder ? 'Press "Use this folder" or "Cancel" first.' : 'Choose a project folder first.')
     : !last ? 'Loading the project…'
       : $('worker').selectedOptions[0]?.disabled ? 'This plan is not available. Choose another one.'
-        : $('worker').value === 'auto' && orderOf(kind())?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota in detail" below.' : 'Choose Gemini web, or see "Quota in detail" below.'}` : '';
+        : pinnedPlan() ? ([...$('worker').options].some(o => o.value === pinnedPlan() && !o.disabled) ? '' : 'Check installation and sign-in for ' + PLAN_NAMES[pinnedPlan()] + '.')
+        : !scheduled() && $('worker').value === 'auto' && orderOf(kind())?.length === 0 ? `No plan is available for this right now. ${KINDS[kind()].edits ? 'See "Quota in detail" below.' : 'Choose Gemini web, or see "Quota in detail" below.'}` : '';
   $('startButton').disabled = starting || !!why;
   $('clear').disabled = !$('otherRow').hidden || !last;
   $('target').replaceChildren(...(why ? [why] : [KINDS[kind()].edits && !viaWeb() ? 'Will change files in ' : 'Project: ', el('b', { textContent: nameOf(folder), title: folder })]));
@@ -963,9 +1066,11 @@ function showKind() {
   $('filesRow').hidden = !viaWeb() || ready();
   const order = orderOf(kind());
   $('planNote').textContent = viaWeb() ? 'Uses the limits of the Gemini app, not those of Antigravity. Nothing is sent until you paste it.'
+    : scheduled() ? 'Gemini receives your brief. Task-only connectors cannot read files. Include the necessary context.'
+    : pinnedPlan() ? 'Runs through ' + PLAN_NAMES[pinnedPlan()] + ' only. No web schedule or fallback.'
     : $('worker').value === 'auto' && order?.length ? `Automatic tries ${order.map(n => PLAN_NAMES[n]).join(', then ')}. The task and the files it opens go to that provider.`
       : $('worker').value !== 'auto' ? 'The task and the files it opens go to this provider. No other plan is tried.' : '';
-  $('startButton').textContent = viaWeb() ? 'Prepare task' : k.edits ? 'Start and allow edits' : 'Start task';
+  $('startButton').textContent = viaWeb() ? 'Prepare task' : scheduled() ? 'Queue for Gemini' : k.edits ? 'Start and allow edits' : 'Start task';
   showTarget();
 }
 function clearMissing() {
@@ -1025,7 +1130,7 @@ $('form').onsubmit = e => {
         showKind();
       }
       // An error about what you are writing now is more important.
-      if ($('formNote').className !== 'bad') $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the task list.` : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
+      if ($('formNote').className !== 'bad') $('formNote').textContent = web ? `Ready in ${nameOf(project)}. Copy it from the task list.` : made.worker === 'connector' ? 'Queued for your next Gemini run. The answer will appear in the task list.' : `Started in ${nameOf(project)}. You can close this panel; the answer is kept in the list.`;
       started = { project, id: made.id };
       if (project === folder && !filtering()) open.set(made.id, made);
       drawStarted();
