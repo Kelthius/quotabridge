@@ -504,7 +504,7 @@ function deleteTasks(dir, ids, { waiting = false } = {}) {
       // Moved first, which works completely or not at all: no task in the list is half deleted.
       fs.renameSync(from, away);
       if (state === 'web') {
-        try { fs.unlinkSync(path.join(auto.location(fs.realpathSync(dir)), 'pending', id)); } catch { /* already collected */ }
+        try { fs.unlinkSync(path.join(auto.location(fs.realpathSync.native(dir)), 'pending', id)); } catch { /* already collected */ }
       }
     } catch (e) { res.failed.push({ id, error: e.message }); continue; }
     try { removeFolder(away); res.deleted.push(id); } catch (e) { res.pending.push({ id, error: e.message }); }

@@ -11,6 +11,8 @@ const modes = ['manual', 'cli-gemini', 'cli-codex', 'cli-claude', 'balanced', 'm
 const webEnabled = mode => mode === 'balanced' || mode === 'maximum';
 const cliWorker = mode => modes.includes(mode) && mode.startsWith('cli-') ? mode.slice(4) : '';
 const hash = value => createHash('sha256').update(value).digest('hex');
+// Callers must resolve root with realpathSync.native. The plain version keeps Windows short
+// names (RUNNER~1), so the server would look for the queue under a different hash.
 function location(root) {
   const home = process.env.QUOTABRIDGE_HOME || path.join(os.homedir(), '.quotabridge');
   return path.join(home, 'auto', hash(process.platform === 'win32' ? root.toLowerCase() : root));
@@ -23,14 +25,14 @@ function modeOf(value) {
 }
 
 function mode(dir) {
-  try { return modeOf(fs.readFileSync(path.join(location(fs.realpathSync(dir)), 'mode'), 'utf8')); }
+  try { return modeOf(fs.readFileSync(path.join(location(fs.realpathSync.native(dir)), 'mode'), 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return 'manual'; throw e; }
 }
 
 function configure(dir, value) {
   if (process.env.QUOTABRIDGE_DELEGATED) throw new Error('A delegated worker cannot configure delegation.');
-  const root = fs.realpathSync(dir);
-  const home = path.relative(root, fs.realpathSync(os.homedir()));
+  const root = fs.realpathSync.native(dir);
+  const home = path.relative(root, fs.realpathSync.native(os.homedir()));
   if (value !== 'manual' && (path.dirname(root) === root || !home || (!home.startsWith('..') && !path.isAbsolute(home)))) {
     throw new Error('Choose a project folder instead of a home folder or drive.');
   }
@@ -88,7 +90,7 @@ function routes(mode, kind, worker, size) {
 }
 
 function register(dir, id, text) {
-  const base = path.join(location(fs.realpathSync(dir)), 'pending');
+  const base = path.join(location(fs.realpathSync.native(dir)), 'pending');
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(base, id), JSON.stringify({ digest: hash(text), context: profile(dir) }), { flag: 'wx', mode: 0o600 });
 }
